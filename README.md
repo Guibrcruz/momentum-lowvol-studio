@@ -9,7 +9,8 @@ Live app: https://momentum-lowvol-studio.streamlit.app
 Luís Moreira, Miguel Monteiro.
 
 > **Status: candidate strategy, not yet the group's submitted 2270 work.**
-> This repository contains the implementation, dashboard and tests. The 2270
+> This repository contains the implementation, dashboard, tests and a Colab-ready
+> candidate notebook (`notebook/momentum_lowvol.ipynb`). The 2270
 > `strategy-brief.md`, notebook and prospectus still describe the SPHQ quality
 > trend strategy. The group must approve the pivot, resolve the client/risk
 > mismatch described below, and confirm instructor permission for AI-assisted
@@ -118,11 +119,39 @@ python test_momentum_lowvol.py
 python test_backtest_engine.py
 ```
 
+## Notebook
+
+`notebook/momentum_lowvol.ipynb` is the self-contained calculation layer for the
+candidate strategy. Import it into Google Colab and **Runtime → Run all**. It
+downloads MTUM, USMV, SPY and ^IRX from Yahoo Finance and the Ken French factors
+from Dartmouth; it uses no uploaded data, Drive mount, local path or secret.
+
+The notebook mirrors the strategy, engine and factor functions inline so it can
+run without cloning this private repository. Its baseline outputs match the app:
+
+| Measure | Notebook | App |
+|---|---:|---:|
+| CAGR, net | 13.39% | 13.39% |
+| Volatility | 17.45% | 17.45% |
+| Sharpe | 0.70 | 0.70 |
+| Beta vs SPY | 0.94 | 0.94 |
+| FF5 + momentum alpha (t) | −0.07% (−0.05) | −0.07% (−0.05) |
+| Maximum drawdown | −33.77% | −33.77% |
+| Final value of $100,000 | $504,907 | $504,907 |
+
+The saved outputs were produced on 29 November 2026 with Python 3.14, pandas 3.0
+and yfinance 1.5. A fresh Colab session may report different package versions but
+should reproduce the same sample and, subject to Yahoo revisions, the same
+numbers. Re-run all cells before submission so the outputs, factor sample end
+date and package record are current.
+
 ## Repository layout
 
 ```
 momentum-lowvol-studio/
 ├── app.py                     # Streamlit dashboard (entry point)
+├── notebook/
+│   └── momentum_lowvol.ipynb  # self-contained Colab notebook (candidate)
 ├── momentum_lowvol.py         # drawdown state machine, targets and scenario
 ├── backtest_engine.py         # generic monthly ETF engine and performance metrics
 ├── factor_model.py            # FF5 + momentum download and regression
