@@ -2,7 +2,8 @@
 
 A long-only factor-pair research dashboard built for the 2270 group assignment.
 
-Source: https://github.com/Guibrcruz/momentum-lowvol-studio
+Source: https://github.com/Guibrcruz/momentum-lowvol-studio  
+Live app: https://momentum-lowvol-studio.streamlit.app
 
 **Group CD:** Gabriel Conceição, Guilherme Cruz, Joana Alves, Francisco Correia,
 Luís Moreira, Miguel Monteiro.
@@ -175,10 +176,11 @@ make the following decisions explicitly.
    DeepSeek V4.1 Flash via OpenCode. The 2270 brief requires the group to own the
    strategy and to disclose generative-AI use; confirm instructor permission for
    an AI-assisted strategy idea before submitting. See `AI_DISCLOSURE.md`.
-5. **The optional app needs a new deployment.** The existing live page is part
-   of FXR Studio (`https://fxr-studio.streamlit.app/Momentum_Low_Vol`). This
-   repository is standalone and not yet deployed. Streamlit Community Cloud can
-   deploy it with `app.py` as the main file.
+5. **The app is deployed from this repository.** The live page is
+   `https://momentum-lowvol-studio.streamlit.app`. The older FXR Studio page
+   (`https://fxr-studio.streamlit.app/Momentum_Low_Vol`) is a separate deployment
+   and should not be the assignment URL. If the group changes the strategy or
+   conventions, redeploy this repo so the URL and the notebook match.
 
 ## Background
 

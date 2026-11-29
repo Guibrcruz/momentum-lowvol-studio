@@ -31,8 +31,10 @@ The AI did not:
   / Risk / Trades / Method tabs, a custom stop scenario and reset to baseline.
 - Independent regression check — the FF5 + momentum alpha was reproduced outside
   the Streamlit page before being wired into the dashboard.
-- Live FXR Studio check — the page loads, the alpha updates with a custom
-  scenario and the Treasury page is unchanged.
+- Deployed check — `https://momentum-lowvol-studio.streamlit.app` loads, the
+  baseline and a custom stop scenario recompute, and reset returns to baseline.
+- Live FXR Studio check — the older page still loads, the alpha updates with a
+  custom scenario and the Treasury page is unchanged.
 
 These checks reduce coding errors; they do not make the strategy out of sample.
 
