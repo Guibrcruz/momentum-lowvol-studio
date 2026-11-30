@@ -31,7 +31,7 @@ against its trailing **6-month high**:
 - between −10% and −5%, hold the previous state (deliberate hysteresis).
 
 The signal is evaluated on the month-end adjusted close. Orders execute at the
-close of the next U.S. trading session. Costs are **5 bps per side** on traded
+close of the second U.S. trading session after month-end (t+2). Costs are **5 bps per side** on traded
 notional. The static 70/30 mix is the main comparator and pays the same costs;
 SPY is the market benchmark.
 
@@ -176,7 +176,7 @@ momentum-lowvol-studio/
 - **Beta:** daily covariance slope, **not annualized**.
 - **Costs:** 5 bps per side on traded notional; gross and net are reported.
 - **Rebalancing:** monthly targets; weights drift between rebalances.
-- **Execution:** month-end close signal, next trading-session close (t+1).
+- **Execution:** month-end close signal, second trading-session close after month-end (t+2).
 - **Currency:** USD.
 - **Warm-up:** MTUM and USMV both list in 2011; the dashboard starts in 2014 to
   give the 6-month high a clean warm-up and to avoid the short pre-history.
@@ -196,7 +196,7 @@ make the following decisions explicitly.
    crashed inside one month and a month-end stop could not react in time. The
    group must either change the client to a more aggressive one, change the
    risk limit, or add a risk overlay that actually respects the limit.
-3. **Conventions differ.** The dashboard uses 5 bps per side, t+1 close,
+3. **Conventions differ.** The dashboard uses 5 bps per side, t+2 close,
    2014–2026 and SPY plus the static 70/30 comparator. The current brief uses
    10 bps per side, t+2 open, 2010–2025 and a 50% SPY / 50% T-bill policy
    benchmark. Pick one set of conventions and rerun everything; the sidebar can

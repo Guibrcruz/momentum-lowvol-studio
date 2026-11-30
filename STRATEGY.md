@@ -61,12 +61,12 @@ in a broad selloff.
 ## Rebalance and execution
 
 - **Signal:** last trading day of each month, using the adjusted close.
-- **Execution:** close of the next U.S. trading session (t+1).
+- **Execution:** close of the second U.S. trading session after month-end (t+2).
 - **Holding period:** until the next monthly signal; weights drift in between.
 - **No intra-month trading.**
 - **No look-ahead:** the signal uses data available at the month-end close and
   the order executes at a later close. The dashboard's lag control can test t+1,
-  t+2 and t+3; the baseline is t+1.
+  t+2 and t+3; the baseline is t+2.
 
 ## Costs
 
@@ -134,6 +134,7 @@ defensive. This episode is in-sample.
 | 2026-11-29 | Reject execution-time signal cancellation | No stable edge. The anchored version hurt at every lag, and the rolling lag-2 gain was only at the 84th percentile of a placebo distribution. |
 | 2026-11-29 | Adopt a drawdown stop with hysteresis | A 10% cut and a 5% re-risk band avoids constant switching. The rule reacts to the momentum sleeve's own impairment rather than forecasting the market. |
 | 2026-11-29 | Set the baseline at 70/30, 10%/5%, 6 months, 5 bps, t+1 | The defaults reproduce the research baseline. The sidebar exposes each assumption so the group can test alternatives. |
+| 2026-11-30 | Change baseline execution to t+2 close | The dashboard, strategy defaults and notebook now use the second trading session after month-end. Notebook results were regenerated with that lag. |
 | 2026-11-29 | Report FF5 + momentum alpha | The strategy deliberately takes momentum and low-vol exposure; a CAPM alpha is misspecified. The factor-adjusted alpha is approximately zero, which is the honest result. |
 
 The group must confirm these decisions. The decision log is not evidence that
@@ -195,7 +196,7 @@ problem is drawdown control, not factor diversification for its own sake.
    benchmark? The dashboard currently shows SPY and the static 70/30 mix.
 3. **Sample.** 2014–2026 (current), 2012–2025, or 2010–2025? MTUM and USMV list
    in 2011, so a 2010 start is not feasible without proxies.
-4. **Costs and execution.** 5 bps and t+1 close (current), or the brief's 10 bps
+4. **Costs and execution.** 5 bps and t+2 close (current), or the brief's 10 bps
    and t+2 open? Rerun all numbers after choosing.
 5. **Rebalance frequency.** Monthly is the baseline. Test quarterly if the
    group wants lower turnover; do not assume it improves the result.

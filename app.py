@@ -20,7 +20,7 @@ BASELINE = {
     "rerisk": 5,
     "lookback": 6,
     "cost": 5.0,
-    "lag": 1,
+    "lag": 2,
     "capital": 100_000.0,
     "candle": "MTUM",
     "show_all_legs": False,
@@ -535,7 +535,7 @@ with st.sidebar:
         "<div class='side-note' style='margin-top:10px'>"
         "<b style='color:#c8d0dc'>Baseline</b><br>"
         "70% MTUM / 30% USMV when risk-on · 10% stop · 5% re-risk · "
-        "6-month high · 5 bps cost · t+1 close.<br><br>"
+        "6-month high · 5 bps cost · t+2 close.<br><br>"
         "Risk-off is 30% MTUM / 70% USMV. The static mix holds 70/30 every month."
         "</div>",
         unsafe_allow_html=True,

@@ -42,7 +42,7 @@ FACTOR_BASELINE = {
     "recovery": 0.05,
     "lookback_months": 6,
     "cost_bps": 5.0,
-    "lag": 1,
+    "lag": 2,
 }
 
 
