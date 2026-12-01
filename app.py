@@ -27,6 +27,7 @@ BASELINE = {
 }
 TICKERS = ["MTUM", "USMV"]
 GROUP_NAME = "Group CD"
+DATA_VERSION = "2026-11-27"  # bump when the sample window or data source changes
 
 st.set_page_config(
     page_title=f"Momentum × Low Vol | {GROUP_NAME}",
@@ -89,7 +90,8 @@ st.markdown(
 # Data and scenario
 # --------------------------------------------------------------------------- #
 @st.cache_data(ttl=3600, show_spinner="Downloading factor ETFs…")
-def load_inputs() -> dict:
+def load_inputs(data_version: str = DATA_VERSION) -> dict:
+    # data_version is a cache key; bump it when the sample window changes.
     return ml.download_factor_data()
 
 
@@ -100,6 +102,7 @@ def load_factors() -> pd.DataFrame:
 
 @st.cache_data(show_spinner=False)
 def run_scenario(
+    close: pd.DataFrame,
     mtum_weight: int,
     derisk: int,
     rerisk: int,
@@ -108,9 +111,10 @@ def run_scenario(
     lag: int,
     capital: float,
 ) -> dict:
-    prices = load_inputs()
+    # The price frame is part of the cache key, so a data refresh cannot
+    # return a scenario built on a different snapshot.
     return ml.run_factor_scenario(
-        prices["close"],
+        close,
         mtum_weight=mtum_weight / 100.0,
         lookback_months=int(lookback),
         drawdown_stop=derisk / 100.0,
@@ -123,6 +127,7 @@ def run_scenario(
 
 @st.cache_data(show_spinner=False)
 def sensitivity(
+    close: pd.DataFrame,
     mtum_weight: int,
     derisk: int,
     rerisk: int,
@@ -131,11 +136,9 @@ def sensitivity(
     lag: int,
     capital: float,
 ) -> dict:
-    prices = load_inputs()
-
     def one(cost_bps: float, lookback_months: int, stop: float, recovery: float) -> dict:
         result = ml.run_factor_scenario(
-            prices["close"],
+            close,
             mtum_weight=mtum_weight / 100.0,
             lookback_months=int(lookback_months),
             drawdown_stop=float(stop) / 100.0,
@@ -307,7 +310,11 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
             previous = value
 
     current_dd = float(signal_series.iloc[-1])
-    current_mtum = float(prices["close"]["MTUM"].loc[strategy.index[-1]])
+    # Align to the strategy calendar in case a cached result and the current
+    # price frame cover slightly different dates.
+    current_mtum = float(
+        prices["close"]["MTUM"].reindex(strategy.index).ffill().iloc[-1]
+    )
     current_high = current_mtum / (1.0 + current_dd) if current_dd > -1 else np.nan
     signal_payload = {
         "drawdown": line(signal_series),
@@ -558,8 +565,9 @@ if int(rerisk) >= int(derisk):
     st.stop()
 
 try:
-    prices_data = load_inputs()
+    prices_data = load_inputs(DATA_VERSION)
     result = run_scenario(
+        prices_data["close"],
         int(mtum_weight),
         int(derisk),
         int(rerisk),
@@ -1037,6 +1045,7 @@ with tab_trades:
     run_sensitivity = st.checkbox("Run sensitivity tables", value=False)
     if run_sensitivity:
         sens = sensitivity(
+            prices_data["close"],
             int(mtum_weight),
             int(derisk),
             int(rerisk),
