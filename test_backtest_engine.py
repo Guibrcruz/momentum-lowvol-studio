@@ -34,6 +34,12 @@ def test_lag_and_costs():
     assert first["SignalDate"] == signal_dates[0]
     assert first["ExecDate"] > first["SignalDate"]
 
+    lag2 = run_monthly_etf_backtest(close, targets, lag=2, cost_bps=0.0)
+    first_lag2 = lag2["trades"].iloc[0]
+    expected_lag2 = index[index.searchsorted(signal_dates[0], side="right") + 1]
+    assert first_lag2["SignalDate"] == signal_dates[0]
+    assert first_lag2["ExecDate"] == expected_lag2
+
 
 def test_performance_metrics_recovers_beta():
     rng = np.random.default_rng(3)
