@@ -553,7 +553,8 @@ with st.sidebar:
 # Run
 # --------------------------------------------------------------------------- #
 if int(rerisk) >= int(derisk):
-    st.error("The re-risk threshold must be below the drawdown stop. Lower it or raise the stop.")
+    st.error("Re-risk can't be equal to or higher than the drawdown stop.")
+    st.caption("Lower the re-risk threshold or raise the drawdown stop.")
     st.stop()
 
 try:
