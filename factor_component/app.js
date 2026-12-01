@@ -192,14 +192,23 @@
   /* ------------------------------------------------------------------ */
   /* views                                                               */
   /* ------------------------------------------------------------------ */
+  function growthNote() {
+    return "Teal = strategy (net) · orange dashed = static mix · gray = SPY · blue = MTUM (TR) · yellow = USMV (TR)" +
+      (state.log ? " · log scale" : " · linear scale");
+  }
+
   function renderGrowth(chart) {
     const p = state.payload;
-    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "Strategy" });
-    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1.4, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, title: "" });
+    const m = chart.addLineSeries({ color: COLORS.mtum, lineWidth: 1.1, priceLineVisible: false, lastValueVisible: false, title: "MTUM" });
+    const u = chart.addLineSeries({ color: COLORS.usmv, lineWidth: 1.1, priceLineVisible: false, lastValueVisible: false, title: "USMV" });
     const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1.2, priceLineVisible: false, lastValueVisible: true, title: "SPY" });
-    s.setData(p.growth.strategy);
-    f.setData(p.growth.static);
+    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1.3, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, title: "" });
+    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: 2.2, priceLineVisible: false, lastValueVisible: true, title: "Strategy" });
+    m.setData(p.growth.mtum);
+    u.setData(p.growth.usmv);
     b.setData(p.growth.spy);
+    f.setData(p.growth.static);
+    s.setData(p.growth.strategy);
     addBaseline(chart, s, 1.0, "1.0x");
     chart.priceScale("right").applyOptions({
       mode: state.log ? LightweightCharts.PriceScaleMode.Logarithmic : LightweightCharts.PriceScaleMode.Normal,
@@ -208,10 +217,13 @@
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) { setGrowthLegend(); return; }
       const sv = param.seriesData.get(s), fv = param.seriesData.get(f), bv = param.seriesData.get(b);
+      const mv = param.seriesData.get(m), uv = param.seriesData.get(u);
       $("legend").innerHTML =
         "<span style='color:" + COLORS.strategy + "'>Strategy</span> <b>" + fmtX(sv && sv.value) + "</b>" +
-        " · <span style='color:" + COLORS.static + "'>Static mix</span> <b>" + fmtX(fv && fv.value) + "</b>" +
+        " · <span style='color:" + COLORS.static + "'>Static</span> <b>" + fmtX(fv && fv.value) + "</b>" +
         " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtX(bv && bv.value) + "</b>" +
+        " · <span style='color:" + COLORS.mtum + "'>MTUM</span> <b>" + fmtX(mv && mv.value) + "</b>" +
+        " · <span style='color:" + COLORS.usmv + "'>USMV</span> <b>" + fmtX(uv && uv.value) + "</b>" +
         " · <span class='muted'>" + fmtDate(param.time) + "</span>";
     });
     setGrowthLegend();
@@ -221,8 +233,10 @@
     const f = state.payload.growth.final;
     $("legend").innerHTML =
       "<span style='color:" + COLORS.strategy + "'>Strategy</span> <b>" + fmtX(f.strategy) + "</b>" +
-      " · <span style='color:" + COLORS.static + "'>Static mix</span> <b>" + fmtX(f.static) + "</b>" +
-      " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtX(f.spy) + "</b>";
+      " · <span style='color:" + COLORS.static + "'>Static</span> <b>" + fmtX(f.static) + "</b>" +
+      " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtX(f.spy) + "</b>" +
+      " · <span style='color:" + COLORS.mtum + "'>MTUM</span> <b>" + fmtX(f.mtum) + "</b>" +
+      " · <span style='color:" + COLORS.usmv + "'>USMV</span> <b>" + fmtX(f.usmv) + "</b>";
   }
 
   function renderPrice(chart) {
@@ -467,7 +481,7 @@
       rolling: "Rolling 24-month return",
     };
     const notes = {
-      growth: "Teal = strategy (net) · orange dashed = static mix · gray = SPY" + (state.log ? " · log scale" : " · linear scale"),
+      growth: growthNote(),
       price: "Adjusted OHLC · " + p.prices.mode + "; full log in Trades & costs",
       weights: "Daily weights after each rebalance · MTUM vs USMV",
       signal: "MTUM month-end close vs its trailing high · dashed lines = stop and re-risk",
@@ -534,9 +548,7 @@
         state.chart.priceScale("right").applyOptions({
           mode: state.log ? LightweightCharts.PriceScaleMode.Logarithmic : LightweightCharts.PriceScaleMode.Normal,
         });
-        $("chartNote").textContent =
-          "Teal = strategy (net) · orange dashed = static mix · gray = SPY" +
-          (state.log ? " · log scale" : " · linear scale");
+        $("chartNote").textContent = growthNote();
       }
     });
     window.addEventListener("resize", () => {

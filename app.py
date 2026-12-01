@@ -264,6 +264,10 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
     growth_s = strategy / strategy.iloc[0]
     growth_f = static / static.iloc[0]
     growth_b = spy / spy.iloc[0]
+    mtum_px = prices["close"]["MTUM"].reindex(strategy.index).ffill()
+    usmv_px = prices["close"]["USMV"].reindex(strategy.index).ffill()
+    growth_m = mtum_px / mtum_px.dropna().iloc[0]
+    growth_u = usmv_px / usmv_px.dropna().iloc[0]
     dd_s = growth_s / growth_s.cummax() - 1.0
     dd_f = growth_f / growth_f.cummax() - 1.0
     dd_b = growth_b / growth_b.cummax() - 1.0
@@ -379,10 +383,14 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
             "strategy": line(growth_s),
             "static": line(growth_f),
             "spy": line(growth_b),
+            "mtum": line(growth_m),
+            "usmv": line(growth_u),
             "final": {
                 "strategy": float(growth_s.iloc[-1]),
                 "static": float(growth_f.iloc[-1]),
                 "spy": float(growth_b.iloc[-1]),
+                "mtum": float(growth_m.iloc[-1]),
+                "usmv": float(growth_u.iloc[-1]),
             },
         },
         "drawdown": {
@@ -604,7 +612,8 @@ st.markdown(
 factor_chart(payload=payload, key="factor_chart")
 
 st.caption(
-    "Chart: **Growth** for cumulative performance · **Price & trades** for the selected ETF's "
+    "Chart: **Growth** for cumulative performance of the strategy, static mix, SPY, MTUM and USMV · "
+    "**Price & trades** for the selected ETF's "
     "candles and its material buy/sell legs · **Weights** for the MTUM/USMV split · "
     "**Drawdown stop** for the signal · **Drawdown** and **Rolling 24m** for risk. "
     "Assumptions are in the sidebar."

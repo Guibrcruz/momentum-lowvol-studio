@@ -48,7 +48,9 @@ FACTOR_BASELINE = {
 
 def download_factor_data() -> dict:
     """Adjusted OHLC for MTUM, USMV, SPY and the risk-free proxy."""
-    end_exclusive = (pd.Timestamp(FACTOR_END) + pd.Timedelta(days=1)).date().isoformat()
+    # FACTOR_END is the month-end label; cap the download at the documented
+    # last close so the dashboard matches the notebook and README.
+    end_exclusive = (pd.Timestamp(FACTOR_LAST_CLOSE) + pd.Timedelta(days=1)).date().isoformat()
     return download_prices(
         FACTOR_TICKERS,
         start=FACTOR_WARMUP_START,
