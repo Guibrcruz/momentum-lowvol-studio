@@ -5,16 +5,16 @@
   const $ = (id) => document.getElementById(id);
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const COLORS = {
-    strategy: "#00c2a8",
-    static: "#ffab40",
-    spy: "#9aa4b2",
-    mtum: "#4c8dff",
-    usmv: "#f0b90b",
-    stop: "#ef5350",
-    recovery: "#26a69a",
+    strategy: "#007269",
+    static: "#a95421",
+    spy: "#67655c",
+    mtum: "#285c9c",
+    usmv: "#784e9c",
+    stop: "#a83f37",
+    recovery: "#197653",
   };
   const STRATEGY_LINE_WIDTH = 2;
-  const BUY_HOLD_COLORS = { MTUM: COLORS.mtum, USMV: "#be98ff" };
+  const BUY_HOLD_COLORS = { MTUM: COLORS.mtum, USMV: COLORS.usmv };
   const state = {
     payload: null, view: "growth", range: "max", log: true, chart: null, ro: null, presets: {},
     strategySeries: null, strategyVisible: true, buyHoldSeries: [], buyHoldVisible: false,
@@ -28,14 +28,16 @@
     if (v == null || !isFinite(v)) return "—";
     return v.toFixed(2) + "x";
   }
+  function utcDate(time) {
+    if (typeof time === "string") return new Date(time + "T00:00:00Z");
+    if (typeof time === "number") return new Date(time * 1000);
+    if (time && time.year) return new Date(Date.UTC(time.year, time.month - 1, time.day));
+    return null;
+  }
   function fmtDate(time) {
-    if (!time) return "";
-    if (typeof time === "string") {
-      const d = new Date(time + "T00:00:00Z");
-      return d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] + " " + d.getUTCFullYear();
-    }
-    if (time.year) return time.day + " " + MONTHS[time.month - 1] + " " + time.year;
-    return "";
+    const date = utcDate(time);
+    if (!date || isNaN(date.getTime())) return "";
+    return date.getUTCDate() + " " + MONTHS[date.getUTCMonth()] + " " + date.getUTCFullYear();
   }
   function timeKey(time) {
     if (typeof time === "string") return time;
@@ -57,17 +59,16 @@
       minMove: 0.0001,
     };
   }
-  function tickLabel(time) {
-    let d;
-    if (typeof time === "string") d = new Date(time + "T00:00:00Z");
-    else if (time && time.year) d = new Date(Date.UTC(time.year, time.month - 1, time.day));
-    else if (typeof time === "number") d = new Date(time * 1000);
-    else return "";
-    if (isNaN(d.getTime())) return "";
-    const month = d.getUTCMonth();
-    const year = d.getUTCFullYear();
-    if (month !== 0 && state.range !== "1y") return "";
-    return month === 0 ? String(year) : MONTHS[month] + " '" + String(year).slice(-2);
+  function tickLabel(time, tickType) {
+    const date = utcDate(time);
+    if (!date || isNaN(date.getTime())) return null;
+    const types = LightweightCharts.TickMarkType;
+    const year = String(date.getUTCFullYear());
+    const month = MONTHS[date.getUTCMonth()];
+    if (tickType === types.Year) return year;
+    if (tickType === types.Month) return month + " '" + year.slice(-2);
+    if (tickType === types.DayOfMonth) return month + " " + date.getUTCDate();
+    return null;
   }
 
   function setFrameHeight() {
@@ -90,25 +91,31 @@
     }
     el.innerHTML = "";
 
+    const palette = getComputedStyle(document.documentElement);
+    const surface = palette.getPropertyValue("--bg").trim();
+    const ink = palette.getPropertyValue("--text").trim();
+    const muted = palette.getPropertyValue("--muted").trim();
+    const border = palette.getPropertyValue("--border").trim();
+    const grid = palette.getPropertyValue("--grid").trim();
     const chart = LightweightCharts.createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
       layout: {
-        background: { type: LightweightCharts.ColorType.Solid, color: "#101923" },
-        textColor: "#a9bacb",
+        background: { type: LightweightCharts.ColorType.Solid, color: surface },
+        textColor: muted,
         fontSize: 11,
         fontFamily: "Inter, Segoe UI, system-ui, sans-serif",
         attributionLogo: true,
       },
-      grid: { vertLines: { color: "#1d2b39" }, horzLines: { color: "#1d2b39" } },
+      grid: { vertLines: { color: grid }, horzLines: { color: grid } },
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal,
-        vertLine: { color: "#3a4556", width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: "#1c2330" },
-        horzLine: { color: "#3a4556", width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: "#1c2330" },
+        vertLine: { color: muted, width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: ink },
+        horzLine: { color: muted, width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: ink },
       },
-      rightPriceScale: { borderColor: "#263545", scaleMargins: { top: 0.12, bottom: 0.09 } },
+      rightPriceScale: { borderColor: border, scaleMargins: { top: 0.12, bottom: 0.09 } },
       timeScale: {
-        borderColor: "#263545",
+        borderColor: border,
         timeVisible: false,
         secondsVisible: false,
         rightOffset: 0,
@@ -120,8 +127,9 @@
         tickMarkFormatter: tickLabel,
       },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+      handleScale: { axisPressedMouseMove: true, axisDoubleClickReset: false, mouseWheel: true, pinch: true },
       localization: {
+        timeFormatter: fmtDate,
         priceFormatter: (v) => v.toFixed(2),
       },
     });
@@ -141,7 +149,7 @@
   function activeSeries() {
     const p = state.payload;
     if (!p) return [];
-    if (state.view === "price") return p.prices.candles;
+    if (state.view === "price") return p.prices[$("priceTicker").value].candles;
     if (state.view === "weights") return p.weights.mtum;
     if (state.view === "signal") return p.signal.drawdown;
     if (state.view === "drawdown") return p.drawdown.strategy;
@@ -195,7 +203,7 @@
   function addBaseline(chart, series, value, title) {
     series.createPriceLine({
       price: value,
-      color: "#3a4556",
+      color: COLORS.spy,
       lineWidth: 1,
       lineStyle: LightweightCharts.LineStyle.Dashed,
       axisLabelVisible: false,
@@ -268,38 +276,42 @@
   }
 
   function renderPrice(chart) {
-    const p = state.payload;
+    const ticker = $("priceTicker").value;
+    const prices = state.payload.prices[ticker];
+    const trades = $("showAllTrades").checked
+      ? prices.trades
+      : prices.trades.filter((trade) => trade.regimeChange);
     const candles = chart.addCandlestickSeries({
-      upColor: "#26a69a",
-      downColor: "#ef5350",
+      upColor: COLORS.recovery,
+      downColor: COLORS.stop,
       borderVisible: false,
-      wickUpColor: "#26a69a",
-      wickDownColor: "#ef5350",
+      wickUpColor: COLORS.recovery,
+      wickDownColor: COLORS.stop,
       priceLineVisible: true,
-      priceLineColor: "#4c8dff",
+      priceLineColor: COLORS.mtum,
       priceLineStyle: LightweightCharts.LineStyle.Dotted,
       priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     });
-    candles.setData(p.prices.candles);
-    const markers = p.prices.trades.map((t) => ({
+    candles.setData(prices.candles);
+    const markers = trades.map((t) => ({
       time: t.execDate,
       position: t.action === "buy" ? "belowBar" : "aboveBar",
-      color: t.action === "buy" ? "#26a69a" : "#ef5350",
+      color: t.action === "buy" ? COLORS.recovery : COLORS.stop,
       shape: t.action === "buy" ? "arrowUp" : "arrowDown",
       text: "",
       size: 1,
     }));
     candles.setMarkers(markers);
     const tradeByDate = {};
-    for (const t of p.prices.trades) tradeByDate[t.execDate] = t;
+    for (const t of trades) tradeByDate[t.execDate] = t;
     chart.applyOptions({ localization: { priceFormatter: (v) => v.toFixed(2) } });
     chart.subscribeCrosshairMove((param) => {
-      if (!param.time) { setPriceLegend(); return; }
+      if (!param.time) { setPriceLegend(ticker, prices.candles, trades); return; }
       const c = param.seriesData.get(candles);
       if (c) {
         const trade = tradeByDate[timeKey(param.time)];
         const tradeText = trade
-          ? " · <span style='color:" + (trade.action === "buy" ? "#26a69a" : "#ef5350") + "'>" +
+          ? " · <span style='color:" + (trade.action === "buy" ? COLORS.recovery : COLORS.stop) + "'>" +
             trade.action.toUpperCase() + " @ " + trade.price.toFixed(2) + "</span>"
           : "";
         $("legend").innerHTML =
@@ -307,21 +319,20 @@
           "</b> C <b>" + c.close.toFixed(2) + "</b>" + tradeText +
           " · <span class='muted'>" + fmtDate(param.time) + "</span>";
       } else {
-        setPriceLegend();
+        setPriceLegend(ticker, prices.candles, trades);
       }
     });
-    setPriceLegend();
+    setPriceLegend(ticker, prices.candles, trades);
   }
 
-  function setPriceLegend() {
-    const p = state.payload.prices;
-    const last = p.candles[p.candles.length - 1];
-    const buys = p.trades.filter((t) => t.action === "buy").length;
-    const sells = p.trades.filter((t) => t.action === "sell").length;
+  function setPriceLegend(ticker, candles, trades) {
+    const last = candles[candles.length - 1];
+    const buys = trades.filter((t) => t.action === "buy").length;
+    const sells = trades.filter((t) => t.action === "sell").length;
     $("legend").innerHTML =
-      "<b>" + p.ticker + "</b> " + (last ? last.close.toFixed(2) : "—") +
+      "<b>" + ticker + "</b> " + (last ? last.close.toFixed(2) : "—") +
       " · <span style='color:" + COLORS.strategy + "'>" + buys + " buys</span>" +
-      " / <span style='color:#ef5350'>" + sells + " sells</span>";
+      " / <span style='color:" + COLORS.stop + "'>" + sells + " sells</span>";
   }
 
   function renderWeights(chart) {
@@ -426,12 +437,12 @@
     renderBuyHold(chart, p.drawdown.buyHold, fmtPct, "Max drawdown", pctFormat());
     const s = chart.addBaselineSeries({
       baseValue: { type: "price", price: 0 },
-      topLineColor: "rgba(0,194,168,.9)",
-      topFillColor1: "rgba(0,194,168,.08)",
-      topFillColor2: "rgba(0,194,168,.02)",
+      topLineColor: COLORS.strategy,
+      topFillColor1: "rgba(0,114,105,.08)",
+      topFillColor2: "rgba(0,114,105,.02)",
       bottomLineColor: COLORS.strategy,
-      bottomFillColor1: "rgba(0,194,168,.04)",
-      bottomFillColor2: "rgba(0,194,168,.13)",
+      bottomFillColor1: "rgba(0,114,105,.04)",
+      bottomFillColor2: "rgba(0,114,105,.12)",
       lineWidth: STRATEGY_LINE_WIDTH,
       visible: state.strategyVisible,
       priceLineVisible: false,
@@ -515,7 +526,7 @@
     const view = state.view;
     const titles = {
       growth: "Growth of $1",
-      price: p.prices.ticker + " price and executed trades",
+      price: $("priceTicker").value + " price and executed trades",
       weights: "Momentum vs low-vol weight",
       signal: "Momentum drawdown and stop",
       drawdown: "Drawdown from peak",
@@ -523,7 +534,8 @@
     };
     const notes = {
       growth: "All series start at $1. Strategy returns are net of trading costs.",
-      price: "Adjusted OHLC · " + p.prices.mode + " · Full log in Trades & costs",
+      price: ($("showAllTrades").checked ? "All monthly rebalance trades" : "Regime-change trades") +
+        " · Adjusted OHLC · Full log in Trades & costs",
       weights: "Daily weights after each rebalance · MTUM vs USMV",
       signal: "MTUM month-end close vs its trailing high · dashed lines = stop and re-risk",
       drawdown: "Negative values are declines from the previous peak",
@@ -532,6 +544,9 @@
     $("chartTitle").textContent = titles[view] || "";
     $("chartNote").textContent = notes[view] || "";
     $("logBtn").hidden = view !== "growth";
+    const priceOptions = $("priceOptions");
+    priceOptions.hidden = view !== "price";
+    if (priceOptions.hidden) priceOptions.open = false;
 
     state.strategySeries = null;
     state.buyHoldSeries = [];
@@ -552,6 +567,23 @@
   /* controls / boot                                                     */
   /* ------------------------------------------------------------------ */
   function bind() {
+    $("chart").addEventListener("dblclick", (event) => {
+      if (event.target.closest("a")) return;
+      state.range = "max";
+      applyRange();
+    });
+    const priceOptions = $("priceOptions");
+    $("priceOptionsForm").addEventListener("change", render);
+    document.addEventListener("click", (event) => {
+      if (!priceOptions.contains(event.target)) priceOptions.open = false;
+    });
+    priceOptions.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && priceOptions.open) {
+        event.preventDefault();
+        priceOptions.open = false;
+        priceOptions.querySelector("summary").focus();
+      }
+    });
     const buyHoldToggle = $("buyHoldToggle");
     buyHoldToggle.addEventListener("click", () => {
       state.buyHoldVisible = !state.buyHoldVisible;
@@ -606,6 +638,10 @@
   }
 
   function applyPayload(payload) {
+    if (state.payload?.priceOptionsRevision !== payload.priceOptionsRevision) {
+      $("priceOptionsForm").reset();
+      $("priceOptions").open = false;
+    }
     state.payload = payload;
     render();
   }

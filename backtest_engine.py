@@ -21,6 +21,28 @@ DEFAULT_BENCHMARK = "SPY"
 DEFAULT_RF = "^IRX"
 
 
+def discount_yield_to_daily_return(
+    discount_yield_percent: pd.Series,
+    *,
+    bill_days: int = 91,
+    periods: int = TRADING_DAYS,
+) -> pd.Series:
+    """Approximate daily investment returns from a Treasury-bill discount quote.
+
+    ``^IRX`` is a bank-discount quote, not a total-return series. Convert the
+    quoted discount to an implied bill price, then to an annualized investment
+    yield before converting it to a daily compound rate.
+    """
+    discount = discount_yield_percent.astype(float) / 100.0
+    price_fraction = 1.0 - discount * bill_days / 360.0
+    if (price_fraction <= 0).any() or (discount < 0).any():
+        raise ValueError("Treasury bill discount yields must imply a positive price.")
+    investment_yield = (1.0 / price_fraction - 1.0) * (365.0 / bill_days)
+    if (investment_yield <= -1.0).any():
+        raise ValueError("Treasury bill investment yields must exceed -100%.")
+    return (1.0 + investment_yield) ** (1.0 / periods) - 1.0
+
+
 
 def download_prices(
     tickers: Iterable[str] = (DEFAULT_TICKER,),
@@ -131,7 +153,13 @@ def run_monthly_etf_backtest(
         raise ValueError("Use positive initial capital and trading costs between 0 and 100 bps per side.")
     if close.index.has_duplicates or not close.index.is_monotonic_increasing:
         raise ValueError("Price dates must be unique and in ascending order.")
-    if len(close) < 2 or targets.empty or targets.index.to_period("M").has_duplicates:
+    if (
+        len(close) < 2
+        or targets.empty
+        or targets.index.has_duplicates
+        or not targets.index.is_monotonic_increasing
+        or targets.index.to_period("M").has_duplicates
+    ):
         raise ValueError("Provide at least two price dates and at most one target per month.")
     if targets.index.min() < close.index[0] or targets.columns.has_duplicates:
         raise ValueError("Use unique ETF tickers and begin the price calendar on or before the first signal.")
@@ -209,11 +237,25 @@ def performance_metrics(
         equity = equity["Equity"]
     equity = equity.astype(float)
     benchmark = benchmark.astype(float).reindex(equity.index)
+    if (
+        equity.index.has_duplicates
+        or not equity.index.is_monotonic_increasing
+        or not np.isfinite(equity.to_numpy()).all()
+        or (equity <= 0).any()
+    ):
+        raise ValueError("Equity values must be finite, positive, and have unique ascending dates.")
+    if not np.isfinite(benchmark.to_numpy()).all() or (benchmark <= 0).any():
+        raise ValueError("Benchmark prices must be finite and positive on every equity date.")
 
     returns = equity.pct_change(fill_method=None).dropna()
-    bench_returns = benchmark.pct_change(fill_method=None).reindex(returns.index).dropna()
-    returns = returns.reindex(bench_returns.index)
+    bench_returns = benchmark.pct_change(fill_method=None).reindex(returns.index)
     rf = rf_daily.reindex(returns.index).ffill()
+    if len(returns) < 3 or not np.isfinite(returns.to_numpy()).all():
+        raise ValueError("At least four valid equity observations are required.")
+    if not np.isfinite(bench_returns.to_numpy()).all():
+        raise ValueError("Benchmark returns must be available on every equity return date.")
+    if not np.isfinite(rf.to_numpy()).all():
+        raise ValueError("Risk-free returns must be available on every equity return date.")
 
     excess = returns - rf
     bench_excess = bench_returns - rf
@@ -249,11 +291,10 @@ def performance_metrics(
         active.mean() / active_std * np.sqrt(periods) if active_std > 0 else np.nan
     )
 
-    cumulative = (1.0 + returns).cumprod()
-    drawdown = cumulative / cumulative.cummax() - 1.0
+    drawdown = equity / equity.cummax() - 1.0
     max_drawdown = float(drawdown.min())
     trough = drawdown.idxmin()
-    peak = cumulative.loc[:trough].idxmax()
+    peak = equity.loc[:trough].idxmax()
 
     return {
         "CAGR": float(cagr),
@@ -303,3 +344,22 @@ def rolling_outcomes(
         index=["Windows", "Worst", "Median", "Best", "% Positive"],
     )
     return {"summary": summary, "strategy": strat, "benchmark": bench}
+
+
+def calendar_year_returns(values: pd.DataFrame) -> pd.DataFrame:
+    """Return each year-end value against the last available close before that year.
+
+    The first observation year is omitted only when there is no prior close to
+    measure it from; later years include the first eligible calendar year.
+    """
+    if not isinstance(values.index, pd.DatetimeIndex):
+        raise TypeError("Calendar returns require a DatetimeIndex.")
+    if values.index.has_duplicates or not values.index.is_monotonic_increasing:
+        raise ValueError("Calendar-return dates must be unique and ascending.")
+    rows = {}
+    for year, observations in values.groupby(values.index.year):
+        prior = values.loc[values.index < observations.index[0]]
+        if prior.empty:
+            continue
+        rows[year] = observations.iloc[-1] / prior.iloc[-1] - 1.0
+    return pd.DataFrame.from_dict(rows, orient="index", columns=values.columns).rename_axis("Year")

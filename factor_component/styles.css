@@ -1,35 +1,41 @@
 :root {
-  --bg: #101923;
-  --panel: #151f2c;
-  --raised: #1b2a38;
-  --border: #263545;
-  --text: #eff4f9;
-  --muted: #a9bacb;
-  --teal: #53e2c6;
-  --green: #64d9c0;
-  --red: #ff8283;
+  --bg: #faf9f4;
+  --panel: #ecebe3;
+  --raised: #e4e0d4;
+  --border: #d3d2ca;
+  --grid: #e6e2d7;
+  --text: #3d3a2a;
+  --muted: #615d50;
+  --accent: #bb5a38;
+  --accent-text: #874225;
+  --accent-fill: #f1e2d9;
+  --accent-border: #d9b8a8;
+  --green: #197653;
+  --red: #a83f37;
   --mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; color: var(--text); }
 body { font: 13px "Segoe UI", system-ui, sans-serif; overflow: hidden; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
-button:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 #app {
   height: 100vh; display: flex; flex-direction: column; overflow: hidden;
   border: 1px solid var(--border); border-radius: 14px; background: var(--bg);
 }
 
 #viewbar {
-  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
-  padding: 9px 13px; background: var(--panel); border-bottom: 1px solid var(--border);
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+  padding: 10px 13px; background: var(--panel); border-bottom: 1px solid var(--border);
 }
 #viewbar button {
-  min-height: 34px; padding: 0 11px; border-radius: 7px;
-  color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap;
+  min-height: 34px; padding: 0 12px; border-radius: 7px;
+  color: var(--accent-text); background: var(--accent-fill);
+  font-size: clamp(12px, 2.1vw, 15px); font-weight: 600; white-space: nowrap;
 }
-#viewbar button:hover { color: var(--text); background: var(--raised); }
-#viewbar button.active { color: var(--teal); background: #193438; }
+#viewbar button:hover:not(.active) { box-shadow: inset 0 0 0 1px var(--accent-border); }
+#viewbar button.active { color: #fff; background: var(--accent-text); }
+#viewbar button.active:focus-visible { outline-color: #fff; }
 
 #charthead {
   flex: none; display: flex; align-items: center; justify-content: space-between;
@@ -46,14 +52,40 @@ button:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
   font-size: 10px; font-weight: 700;
 }
 .range-group button:hover { color: var(--text); background: var(--raised); }
-.range-group button.active { color: #0c2628; background: var(--teal); }
+.range-group button.active { color: #fff; background: var(--accent-text); }
 .top-btn {
   flex: none; min-height: 30px; padding: 0 9px; border-radius: 7px;
   border: 1px solid var(--border); background: var(--panel); color: var(--muted);
   font-size: 11px; font-weight: 600; white-space: nowrap;
 }
-.top-btn:hover { color: var(--text); border-color: #3a566e; }
-.top-btn[aria-pressed="true"] { color: var(--teal); border-color: #2b575c; background: #193438; }
+.top-btn:hover { color: var(--accent-text); border-color: var(--accent); }
+.top-btn[aria-pressed="true"] { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-fill); }
+
+#priceOptions { position: relative; }
+#priceOptions summary {
+  display: flex; align-items: center; gap: 7px; cursor: pointer; list-style: none;
+}
+#priceOptions summary::-webkit-details-marker { display: none; }
+#priceOptions summary::after {
+  content: ""; width: 5px; height: 5px; border: solid currentColor;
+  border-width: 0 1px 1px 0; transform: translateY(-2px) rotate(45deg);
+}
+#priceOptions[open] summary { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-fill); }
+#priceOptions summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.price-options-panel {
+  position: absolute; z-index: 4; top: calc(100% + 6px); left: 0;
+  display: grid; gap: 7px; width: 216px; padding: 12px; margin: 0;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
+  box-shadow: 0 4px 16px rgba(61, 58, 42, .12);
+}
+#priceOptions:not([open]) .price-options-panel { display: none; }
+.price-options-panel label { font-size: 12px; }
+.price-options-panel select {
+  color: var(--text); background: var(--panel); font: inherit;
+  border: 1px solid var(--border); border-radius: 5px; padding: 5px 7px;
+}
+.price-options-checkbox { display: flex; gap: 7px; align-items: flex-start; margin-top: 4px; cursor: pointer; }
+.price-options-checkbox input { margin: 2px 0 0; accent-color: var(--accent-text); }
 
 .chart-legends {
   flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 14px;

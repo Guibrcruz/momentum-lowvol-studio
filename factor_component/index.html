@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Momentum × Low Vol chart</title>
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body>
 <div id="app">
@@ -20,6 +20,20 @@
   <div id="charthead">
     <h2 id="chartTitle">Growth of $1</h2>
     <div class="chart-controls">
+      <details id="priceOptions" hidden>
+        <summary class="top-btn">Chart Options</summary>
+        <form id="priceOptionsForm" class="price-options-panel">
+          <label for="priceTicker">ETF of interest</label>
+          <select id="priceTicker">
+            <option value="MTUM">MTUM</option>
+            <option value="USMV">USMV</option>
+          </select>
+          <label class="price-options-checkbox">
+            <input id="showAllTrades" type="checkbox">
+            <span>Show all monthly rebalance trades</span>
+          </label>
+        </form>
+      </details>
       <div class="range-group" id="rangeGroup" role="group" aria-label="Time range">
         <button type="button" data-range="max" class="active" aria-pressed="true">MAX</button>
         <button type="button" data-range="5y" aria-pressed="false">5Y</button>
@@ -45,6 +59,6 @@
 </div>
 
 <script src="lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

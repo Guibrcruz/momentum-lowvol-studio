@@ -22,8 +22,6 @@ BASELINE = {
     "cost": 5.0,
     "lag": 2,
     "capital": 100_000,
-    "candle": "MTUM",
-    "show_all_legs": False,
 }
 TICKERS = ["MTUM", "USMV"]
 GROUP_NAME = "Group CD"
@@ -38,58 +36,107 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    .stApp {background: #0b1119; color: #eff4f9;}
-    [data-testid="stHeader"] {background: #0b1119;}
+    :root {
+        --dashboard-paper: #f4f3ed;
+        --dashboard-panel: #ecebe3;
+        --dashboard-surface: #faf9f4;
+        --dashboard-ink: #3d3a2a;
+        --dashboard-muted: #615d50;
+        --dashboard-border: #d3d2ca;
+        --dashboard-accent: #bb5a38;
+        --dashboard-accent-text: #874225;
+    }
+    .stApp {background: var(--dashboard-paper); color: var(--dashboard-ink);}
+    [data-testid="stHeader"] {background: var(--dashboard-paper); z-index: 1000;}
     [data-testid="stToolbarActions"], [data-testid="stAppDeployButton"] {display: none;}
     [data-testid="stExpandSidebarButton"] {
-        gap: .35rem; padding: 0 .65rem; border: 1px solid #263545; border-radius: 8px;
-        color: #aebdcb; background: #111c28;
+        gap: .35rem; padding: 0 .65rem; border: 1px solid var(--dashboard-border); border-radius: 8px;
+        color: var(--dashboard-ink); background: var(--dashboard-surface);
     }
     [data-testid="stExpandSidebarButton"]::after {content: "Scenario settings"; font-size: .78rem;}
+    [data-testid="stLayoutWrapper"]:has(> .st-key-header-menus) {display: contents;}
+    .st-key-header-menus {
+        position: fixed;
+        top: .65rem;
+        right: clamp(.85rem, 3vw, 2.6rem);
+        z-index: 1001;
+        width: max-content !important;
+        min-width: 0;
+        gap: .45rem;
+    }
+    .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button) {
+        min-height: 2.35rem;
+        padding: .3rem .65rem;
+        border: 1px solid #bab5a6;
+        border-radius: 8px;
+        background: var(--dashboard-surface);
+        color: var(--dashboard-ink);
+        font-size: .85rem;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button) p {
+        color: inherit; font-size: inherit; line-height: 1.2;
+    }
+    .st-key-header-menus [data-testid="stPopoverButton"]:hover {
+        border-color: var(--dashboard-accent);
+        color: var(--dashboard-accent-text);
+    }
+    .st-key-header-menus .stButton button {
+        border-color: var(--dashboard-accent-text);
+        background: var(--dashboard-accent-text);
+        color: #fff;
+    }
+    .st-key-header-menus .stButton button:hover {
+        border-color: #6b331d;
+        background: #6b331d;
+        color: #fff;
+    }
     #MainMenu, footer {visibility: hidden;}
     .block-container {padding: 4.1rem clamp(.85rem, 3vw, 2.6rem) 2.5rem; max-width: 1580px;}
-    h1, h2, h3 {color: #eff4f9; letter-spacing: -.025em;}
-    p, li, .stMarkdown {color: #aebdcb;}
-    [data-testid="stSidebar"] {background: #101923; border-right: 1px solid #263545;}
+    h1, h2, h3 {color: var(--dashboard-ink); letter-spacing: -.025em;}
+    p, li, .stMarkdown {color: var(--dashboard-muted);}
+    [data-testid="stSidebar"] {background: #e8e7dd; border-right: 1px solid var(--dashboard-border);}
     [data-testid="stSidebar"] h2 {font-size: 1.15rem; padding: 0;}
-    [data-testid="stSidebar"] h4 {font-size: .82rem; padding: .15rem 0 0; color: #91a7ba;}
+    [data-testid="stSidebar"] h4 {font-size: .82rem; padding: .15rem 0 0; color: var(--dashboard-muted);}
     [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {line-height: 1.4;}
-    [data-testid="stMetric"] {
-        background: #111c28; border: 1px solid #253747; border-radius: 12px;
-        padding: .7rem .85rem; min-height: 76px;
+    [data-testid="stMetric"] {padding: .2rem .1rem .35rem;}
+    [data-testid="stMetricValue"] {
+        color: var(--dashboard-ink); font-size: clamp(1.2rem, 2.1vw, 1.7rem);
+        letter-spacing: -.035em; font-variant-numeric: tabular-nums;
     }
-    [data-testid="stMetricValue"] {color: #eff4f9; font-size: clamp(1.18rem, 2.2vw, 1.65rem); letter-spacing: -.035em; font-variant-numeric: tabular-nums;}
-    [data-testid="stMetricLabel"] p {color: #a9bacb; font-size: .8rem;}
+    .st-key-overview [data-testid="stMetricValue"] {font-size: clamp(1.55rem, 3vw, 2.4rem);}
+    [data-testid="stMetricLabel"] p {color: var(--dashboard-muted); font-size: .86rem;}
     .st-key-overview [data-testid="stHorizontalBlock"],
     .st-key-performance-metrics [data-testid="stHorizontalBlock"] {
-        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55rem;
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem 1rem;
     }
     .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(5, minmax(0, 1fr));}
     .st-key-overview [data-testid="stColumn"],
     .st-key-performance-metrics [data-testid="stColumn"] {width: auto !important; min-width: 0;}
-    .stTabs [role="tablist"] {gap: .4rem; border-bottom: 1px solid #263545;}
-    .stTabs [role="tab"] {color: #a9bacb; font-size: .86rem; font-weight: 600;}
-    .stTabs [aria-selected="true"] {color: #53e2c6;}
-    [data-testid="stDataFrame"] {border: 1px solid #263545; border-radius: 10px;}
-    [data-testid="stExpander"] {background: #15212e; border-radius: 9px;}
+    .stTabs [role="tablist"] {gap: .4rem; border-bottom: 1px solid var(--dashboard-border);}
+    .stTabs [role="tab"] {color: var(--dashboard-muted); font-size: .86rem; font-weight: 600;}
+    .stTabs [role="tab"][aria-selected="true"] {color: var(--dashboard-accent-text);}
+    [data-testid="stDataFrame"] {border: 1px solid var(--dashboard-border); border-radius: 10px;}
+    [data-testid="stExpander"] {background: var(--dashboard-panel); border-radius: 9px;}
     .stButton button {
-        background: #15212e; color: #d3deea; border: 1px solid #304357;
+        background: var(--dashboard-surface); color: var(--dashboard-ink); border: 1px solid #bab5a6;
         border-radius: 8px; font-size: .82rem;
     }
-    .stButton button:hover {border-color: #53e2c6; color: #53e2c6;}
+    .stButton button:hover {border-color: var(--dashboard-accent); color: var(--dashboard-accent-text);}
     .dashboard-header {
         display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap;
         gap: .6rem 1.25rem; padding-bottom: .15rem;
     }
     .dashboard-title h1 {margin: 0; padding: 0; font-size: clamp(1.8rem, 4vw, 2.9rem); line-height: 1.1;}
-    .dashboard-title p {margin: .45rem 0 0; color: #9cacc0; font-size: .86rem;}
+    .dashboard-title p {margin: .45rem 0 0; color: var(--dashboard-muted); font-size: .86rem;}
     .scenario-summary {display: grid; justify-items: end; gap: .4rem; padding-top: .2rem;}
     .scenario-state {
-        color: #72ecd5; background: #122e31; border: 1px solid #255255;
+        color: #514d3e; background: var(--dashboard-panel); border: 1px solid var(--dashboard-border);
         border-radius: 99px; padding: .24rem .65rem; font-size: .75rem; font-weight: 700;
     }
-    .scenario-state.custom {color: #ffd58a; background: #302515; border-color: #644a2d;}
-    .scenario-summary p {margin: 0; color: #aebdcb; font-size: .78rem; font-variant-numeric: tabular-nums;}
+    .scenario-state.custom {color: var(--dashboard-accent-text); background: #f1e2d9; border-color: #d9b8a8;}
+    .scenario-summary p {margin: 0; color: var(--dashboard-muted); font-size: .78rem; font-variant-numeric: tabular-nums;}
     div[data-testid="stAlert"] {border-radius: 9px;}
     @media (max-width: 900px) {
         .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(3, minmax(0, 1fr));}
@@ -99,6 +146,25 @@ st.markdown(
         .st-key-overview [data-testid="stHorizontalBlock"],
         .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(2, minmax(0, 1fr));}
         .scenario-summary {justify-items: start;}
+    }
+    @media (max-width: 760px) {
+        .st-key-header-menus {right: .6rem; gap: .3rem;}
+        .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button) {
+            padding-inline: .4rem; font-size: .78rem;
+        }
+    }
+    @media (max-width: 590px) {
+        .block-container {padding-top: 7.3rem;}
+        .st-key-header-menus {
+            top: 3.1rem; left: 0; right: 0; width: auto !important;
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+            align-items: stretch; padding: .3rem .6rem .5rem;
+            background: var(--dashboard-paper); border-bottom: 1px solid var(--dashboard-border);
+        }
+        .st-key-header-menus > [data-testid="stLayoutWrapper"] {width: 100% !important; min-width: 0;}
+        .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button) {
+            width: 100%; min-width: 0; height: 2.7rem; white-space: normal;
+        }
     }
     </style>
     """,
@@ -244,6 +310,26 @@ def format_metric(value: float | None, spec: str) -> str:
     return format(value, spec) if value is not None and np.isfinite(value) else "—"
 
 
+def spy_delta(
+    value: float | None, benchmark: float | None, unit: str = "", *, lower_is_better: bool = False
+) -> dict:
+    if value is None or benchmark is None or not np.isfinite([value, benchmark]).all():
+        return {}
+    precision = 0 if unit == "$" else 2
+    scale = 100 if unit == "pp" else 1
+    difference = round((value - benchmark) * scale, precision)
+    magnitude = f"{abs(difference):,.{precision}f}"
+    amount = f"${magnitude}" if unit == "$" else f"{magnitude} {unit}".rstrip()
+    sign = "+" if difference > 0 else "-" if difference < 0 else ""
+    color = "inverse" if lower_is_better else "normal"
+    return {
+        "delta": sign + amount,
+        "delta_color": color if difference else "off",
+        "delta_arrow": "auto" if difference else "off",
+        "delta_description": "vs SPY",
+    }
+
+
 def calendar_returns(equity: pd.Series, static: pd.Series, spy: pd.Series) -> pd.DataFrame:
     frame = pd.DataFrame({"Strategy": equity, "Static mix": static, "SPY": spy})
     yearly = frame.resample("YE").last()
@@ -376,32 +462,21 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
         },
     }
 
-    ticker = params["candle"]
     targets = result["targets"]
     switch_dates = targets.index[
         (targets.diff().abs().sum(axis=1).fillna(1.0) > 1e-9)
     ]
-    ticker_trades = result["strategy"]["trades"]
-    ticker_trades = ticker_trades.loc[ticker_trades["Ticker"] == ticker].copy()
-    if not params.get("show_all_legs", False):
-        ticker_trades = ticker_trades.loc[
-            ticker_trades["SignalDate"].isin(switch_dates)
-        ]
-    price_rows = []
-    if not ticker_trades.empty:
-        for _, row in ticker_trades.iterrows():
-            price_rows.append(
-                {
-                    "signalDate": pd.Timestamp(row["SignalDate"]).strftime("%Y-%m-%d"),
-                    "execDate": pd.Timestamp(row["ExecDate"]).strftime("%Y-%m-%d"),
-                    "action": row["Action"],
-                    "price": round(float(row["Price"]), 4),
-                    "notional": round(float(row["Notional"]), 2),
-                    "fee": round(float(row["Fee"]), 2),
-                }
-            )
-
     trades = result["strategy"]["trades"]
+    trades_by_ticker = {ticker: [] for ticker in TICKERS}
+    for row in trades.itertuples(index=False):
+        trades_by_ticker[row.Ticker].append(
+            {
+                "execDate": row.ExecDate.strftime("%Y-%m-%d"),
+                "action": row.Action,
+                "price": round(float(row.Price), 4),
+                "regimeChange": row.SignalDate in switch_dates,
+            }
+        )
     summary = trade_summary(trades, strategy)
     calendar = calendar_returns(strategy, static, spy)
 
@@ -422,7 +497,6 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
             "cost": float(params["cost"]),
             "lag": int(params["lag"]),
             "capital": float(params["capital"]),
-            "candle": ticker,
         },
         "growth": {
             "strategy": line(growth_s),
@@ -449,17 +523,16 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
         "weights": weight_payload,
         "signal": signal_payload,
         "prices": {
-            "ticker": ticker,
-            "mode": "all monthly rebalance legs"
-            if params.get("show_all_legs", False)
-            else "regime-change legs only",
-            "candles": candles(
-                prices["open"][ticker].reindex(strategy.index),
-                prices["high"][ticker].reindex(strategy.index),
-                prices["low"][ticker].reindex(strategy.index),
-                prices["close"][ticker].reindex(strategy.index),
-            ),
-            "trades": price_rows,
+            ticker: {
+                "candles": candles(
+                    prices["open"][ticker].reindex(strategy.index),
+                    prices["high"][ticker].reindex(strategy.index),
+                    prices["low"][ticker].reindex(strategy.index),
+                    prices["close"][ticker].reindex(strategy.index),
+                ),
+                "trades": trades_by_ticker[ticker],
+            }
+            for ticker in TICKERS
         },
         "rolling": {
             "strategy": line(rolling["strategy"]),
@@ -499,6 +572,7 @@ for key, value in BASELINE.items():
 def reset_defaults() -> None:
     for key, value in BASELINE.items():
         st.session_state[key] = value
+    st.session_state["price_options_revision"] = st.session_state.get("price_options_revision", 0) + 1
 
 
 with st.sidebar:
@@ -547,7 +621,8 @@ with st.sidebar:
         key="lookback",
         help="The trailing high used to measure the drawdown. The baseline is 6 months.",
     )
-    with st.expander("Execution & capital"):
+with st.container(key="header-menus", width="content", horizontal=True, vertical_alignment="center"):
+    with st.popover("Execution & Capital"):
         cost = st.slider(
             "Transaction cost (bps per side)",
             0,
@@ -578,19 +653,7 @@ with st.sidebar:
         st.session_state["last_valid_capital"] = capital
         if capital_was_invalid:
             st.caption("Using the last valid capital amount. Enter $10,000 to $1,000,000.")
-    with st.expander("Chart options"):
-        candle = st.selectbox(
-            "ETF for the candle view",
-            TICKERS,
-            key="candle",
-            help="The Price & trades view shows this ETF's candles and its own buy/sell legs.",
-        )
-        show_all_legs = st.checkbox(
-            "Show all monthly rebalance legs",
-            key="show_all_legs",
-            help="By default, the chart shows legs when the drawdown state changes.",
-        )
-    st.button("Reset to baseline", width="stretch", on_click=reset_defaults)
+    st.button("Reset Baseline", type="primary", on_click=reset_defaults)
 
 # --------------------------------------------------------------------------- #
 # Run
@@ -629,10 +692,9 @@ params = {
     "cost": float(cost),
     "lag": int(lag),
     "capital": float(capital),
-    "candle": candle,
-    "show_all_legs": bool(show_all_legs),
 }
 payload = build_payload(result, prices_data, params, baseline)
+payload["priceOptionsRevision"] = st.session_state.get("price_options_revision", 0)
 equity = result["strategy"]["equity"]["Equity"]
 last_close = equity.index[-1].date()
 
@@ -665,16 +727,35 @@ final_s = float(capital) * payload["growth"]["final"]["strategy"]
 final_f = float(capital) * payload["growth"]["final"]["static"]
 final_b = float(capital) * payload["growth"]["final"]["spy"]
 headline = payload["metrics"]
+with np.errstate(invalid="ignore", divide="ignore"):
+    spy_metrics = ml.performance_metrics(result["spy"], result["spy"], result["rf_daily"])
+
 with st.container(key="overview"):
-    growth_card, risk_card, sharpe_card, value_card = st.columns(4)
-    growth_card.metric("CAGR, net", format_metric(headline["CAGR"], ".2%"), help="Compound annual growth rate after transaction costs.")
-    risk_card.metric(
+    growth_stat, risk_stat, sharpe_stat, value_stat = st.columns(4)
+    growth_stat.metric(
+        "CAGR, net",
+        format_metric(headline["CAGR"], ".2%"),
+        help="Compound annual growth rate after transaction costs.",
+        **spy_delta(headline["CAGR"], headline["BenchmarkCAGR"], "pp"),
+    )
+    risk_stat.metric(
         "Max drawdown",
         format_metric(headline["MaxDrawdown"], ".2%"),
         help=f"{headline['MaxDrawdownPeak']} to {headline['MaxDrawdownTrough']}.",
+        **spy_delta(headline["MaxDrawdown"], spy_metrics["MaxDrawdown"], "pp"),
     )
-    sharpe_card.metric("Sharpe ratio", format_metric(headline["Sharpe"], ".2f"), help="Annualized excess return per unit of risk.")
-    value_card.metric("Final value", f"${final_s:,.0f}", help=f"Portfolio value from ${capital:,.0f} starting capital.")
+    sharpe_stat.metric(
+        "Sharpe ratio",
+        format_metric(headline["Sharpe"], ".2f"),
+        help="Annualized excess return per unit of risk.",
+        **spy_delta(headline["Sharpe"], headline["BenchmarkSharpe"]),
+    )
+    value_stat.metric(
+        "Final value",
+        f"${final_s:,.0f}",
+        help=f"Portfolio value from ${capital:,.0f} starting capital.",
+        **spy_delta(final_s, final_b, "$"),
+    )
 
 factor_chart(payload=payload, key="factor_chart")
 
@@ -696,8 +777,6 @@ m = equity
 pm = result["static"]["equity"]["Equity"]
 metrics = ml.performance_metrics(m, result["spy"], result["rf_daily"])
 static_metrics = ml.performance_metrics(pm, result["spy"], result["rf_daily"])
-with np.errstate(invalid="ignore", divide="ignore"):
-    spy_metrics = ml.performance_metrics(result["spy"], result["spy"], result["rf_daily"])
 rolling = ml.rolling_outcomes(m, result["spy"])["summary"]
 rolling_static = ml.rolling_outcomes(pm, result["spy"])["summary"]
 tr = payload["tradeSummary"]
@@ -797,11 +876,21 @@ with tab_perf:
     st.subheader("Headline measures")
     with st.container(key="performance-metrics"):
         c1, c2, c3, c4, c5 = st.columns(5)
-        c1.metric("Volatility", f"{metrics['Volatility']:.2%}", help="Annualized standard deviation of daily returns.")
+        c1.metric(
+            "Volatility",
+            format_metric(metrics["Volatility"], ".2%"),
+            help="Annualized standard deviation of daily returns. Lower volatility is shown in green.",
+            **spy_delta(metrics["Volatility"], metrics["BenchmarkVolatility"], "pp", lower_is_better=True),
+        )
         c2.metric("Beta vs SPY", f"{metrics['Beta']:.2f}", help="Daily regression slope.")
         c3.metric(alpha_kpi_label, alpha_kpi_value, help=alpha_kpi_help)
         c4.metric("IR vs SPY", f"{metrics['InformationRatio']:.2f}", help="Active return per unit of tracking error vs SPY.")
-        c5.metric("Worst 24 months", format_metric(rolling.loc["Worst", "Strategy"], ".2%"), help="Worst overlapping 24-month return in the sample.")
+        c5.metric(
+            "Worst 24 months",
+            format_metric(rolling.loc["Worst", "Strategy"], ".2%"),
+            help="Worst overlapping 24-month return in the sample.",
+            **spy_delta(rolling.loc["Worst", "Strategy"], rolling.loc["Worst", "Benchmark"], "pp"),
+        )
     st.caption(
         f"From \\${capital:,.0f} starting capital · Static mix **\\${final_f:,.0f}** · SPY **\\${final_b:,.0f}**"
     )

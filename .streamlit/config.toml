@@ -1,10 +1,20 @@
 [theme]
-base = "dark"
-primaryColor = "#53e2c6"
-backgroundColor = "#0b1119"
-secondaryBackgroundColor = "#15212e"
-textColor = "#eff4f9"
+# Palette from the Anthropic-inspired Streamlit theme example.
+base = "light"
+primaryColor = "#bb5a38"
+backgroundColor = "#f4f3ed"
+secondaryBackgroundColor = "#ecebe3"
+textColor = "#3d3a2a"
+linkColor = "#874225"
+borderColor = "#d3d2ca"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "0.6rem"
 font = "sans serif"
+
+[theme.sidebar]
+backgroundColor = "#e8e7dd"
+secondaryBackgroundColor = "#f4f3ed"
 
 [server]
 headless = true

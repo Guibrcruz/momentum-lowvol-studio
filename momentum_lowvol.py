@@ -18,6 +18,7 @@ import pandas as pd
 
 from backtest_engine import (
     TRADING_DAYS,
+    discount_yield_to_daily_return,
     download_prices,
     performance_metrics,
     rolling_outcomes,
@@ -31,9 +32,9 @@ FACTOR_TICKERS = (MOMENTUM, LOW_VOL)
 FACTOR_BENCHMARK = "SPY"
 FACTOR_RF = "^IRX"
 FACTOR_START = "2014-01-01"
-# Month-end label for the final, partial month. The last traded close is below.
+# The Yahoo Finance API confirmed the final trading close for November 2026.
 FACTOR_END = "2026-11-30"
-FACTOR_LAST_CLOSE = "2026-11-27"
+FACTOR_LAST_CLOSE = "2026-11-30"
 FACTOR_WARMUP_START = "2013-06-01"
 
 FACTOR_BASELINE = {
@@ -60,8 +61,19 @@ def download_factor_data() -> dict:
 
 
 def monthly_closes(close: pd.DataFrame) -> pd.DataFrame:
-    """Month-end adjusted closes for the two factor sleeves."""
+    """Completed month-end adjusted closes for the two factor sleeves.
+
+    Exclude a trailing partial month when the sample ends before its final
+    weekday session. Earlier months remain included because later observations
+    establish that those months have completed.
+    """
     monthly = close.loc[:, list(FACTOR_TICKERS)].resample("ME").last()
+    if not close.empty:
+        last_date = pd.Timestamp(close.index[-1]).normalize()
+        calendar_month_end = last_date + pd.offsets.MonthEnd(0)
+        expected_last_weekday = pd.offsets.BMonthEnd().rollback(calendar_month_end)
+        if last_date < expected_last_weekday:
+            monthly = monthly.loc[monthly.index.to_period("M") < last_date.to_period("M")]
     monthly.index = monthly.index.to_period("M").to_timestamp("M")
     return monthly
 
@@ -191,8 +203,8 @@ def run_factor_scenario(
     )
 
     spy = prices[FACTOR_BENCHMARK]
-    rf_annual = close[FACTOR_RF].ffill().shift(1) / 100.0
-    rf_daily = ((1.0 + rf_annual) ** (1.0 / TRADING_DAYS) - 1.0).loc[prices.index]
+    rf_quote = close[FACTOR_RF].ffill().shift(1)
+    rf_daily = discount_yield_to_daily_return(rf_quote).loc[prices.index]
 
     return {
         "strategy": strategy,
