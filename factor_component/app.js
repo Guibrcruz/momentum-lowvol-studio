@@ -6,14 +6,19 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const COLORS = {
     strategy: "#00c2a8",
-    static: "#f0a43a",
+    static: "#ffab40",
     spy: "#9aa4b2",
     mtum: "#4c8dff",
     usmv: "#f0b90b",
     stop: "#ef5350",
     recovery: "#26a69a",
   };
-  const state = { payload: null, view: "growth", range: "max", log: true, chart: null, ro: null };
+  const STRATEGY_LINE_WIDTH = 2;
+  const BUY_HOLD_COLORS = { MTUM: COLORS.mtum, USMV: "#be98ff" };
+  const state = {
+    payload: null, view: "growth", range: "max", log: true, chart: null, ro: null, presets: {},
+    strategySeries: null, strategyVisible: true, buyHoldSeries: [], buyHoldVisible: false,
+  };
 
   function fmtPct(v, digits) {
     if (v == null || !isFinite(v)) return "—";
@@ -22,6 +27,9 @@
   function fmtX(v) {
     if (v == null || !isFinite(v)) return "—";
     return v.toFixed(2) + "x";
+  }
+  function fmtNumber(v) {
+    return Number.isFinite(v) ? v.toFixed(2) : "—";
   }
   function fmtDate(time) {
     if (!time) return "";
@@ -108,7 +116,10 @@
         secondsVisible: false,
         rightOffset: 0,
         barSpacing: 5,
-        minBarSpacing: 0.02,
+        // With both edges fixed, the zoom-out limit fits every chart point.
+        fixLeftEdge: true,
+        fixRightEdge: true,
+        lockVisibleTimeRangeOnResize: true,
         tickMarkFormatter: tickLabel,
       },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
@@ -127,6 +138,7 @@
       },
     });
     state.chart = chart;
+    chart.timeScale().subscribeVisibleLogicalRangeChange(syncRangeButtons);
 
     state.ro = new ResizeObserver(() => {
       if (!state.chart) return;
@@ -136,17 +148,6 @@
     });
     state.ro.observe(el);
     return chart;
-  }
-
-  function setRangeByIndex(startIdx, endIdx) {
-    if (!state.chart) return;
-    const ts = state.chart.timeScale();
-    const n = Math.max(1, endIdx - startIdx + 1);
-    const padBars = Math.max(2, Math.min(120, Math.round(n * 0.03)));
-    const width = Math.max(120, ts.width());
-    const spacing = Math.max(0.02, Math.min(5, width / (n + 2 * padBars)));
-    ts.applyOptions({ barSpacing: spacing, rightOffset: 0 });
-    ts.setVisibleLogicalRange({ from: startIdx - padBars, to: endIdx + padBars });
   }
 
   function activeSeries() {
@@ -160,22 +161,47 @@
     return p.growth.strategy;
   }
 
+  function presetRanges(series) {
+    const last = timeKey(lastTime(series));
+    const end = new Date(last + "T00:00:00Z");
+    const to = series.length - 1;
+    const ranges = { max: { from: 0, to } };
+    for (const years of [5, 3, 1]) {
+      const start = new Date(Date.UTC(end.getUTCFullYear() - years, end.getUTCMonth(), end.getUTCDate()));
+      const startStr = isoDate(start);
+      const from = series.findIndex((d) => timeKey(d.time) >= startStr);
+      ranges[years + "y"] = { from: Math.max(0, from), to };
+    }
+    return ranges;
+  }
+
+  function syncRangeButtons(visible) {
+    const matches = (key) => {
+      const preset = state.presets[key];
+      return visible && preset && Math.abs(visible.from - preset.from) < 0.000001
+        && Math.abs(visible.to - preset.to) < 0.000001;
+    };
+    const active = matches(state.range) ? state.range : Object.keys(state.presets).find(matches);
+    for (const button of document.querySelectorAll("#rangeGroup button")) {
+      const selected = button.dataset.range === active;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
+  }
+
   function applyRange() {
     if (!state.chart || !state.payload) return;
     const series = activeSeries();
     if (!series.length) return;
-    let startIdx = 0;
-    const endIdx = series.length - 1;
-    if (state.range !== "max") {
-      const years = state.range === "5y" ? 5 : state.range === "3y" ? 3 : 1;
-      const last = lastTime(series);
-      const end = new Date(last + "T00:00:00Z");
-      const start = new Date(Date.UTC(end.getUTCFullYear() - years, end.getUTCMonth(), end.getUTCDate()));
-      const startStr = isoDate(start);
-      const found = series.findIndex((d) => d.time >= startStr);
-      if (found >= 0) startIdx = found;
+    state.presets = presetRanges(series);
+    const scale = state.chart.timeScale();
+    if (state.range === "max") {
+      state.chart.priceScale("right").applyOptions({ autoScale: true });
+      scale.fitContent();
+    } else {
+      scale.setVisibleLogicalRange(state.presets[state.range]);
     }
-    setRangeByIndex(startIdx, endIdx);
+    syncRangeButtons(scale.getVisibleLogicalRange());
   }
 
   function addBaseline(chart, series, value, title) {
@@ -192,11 +218,39 @@
   /* ------------------------------------------------------------------ */
   /* views                                                               */
   /* ------------------------------------------------------------------ */
+  function renderBuyHold(chart, data, format, summaryLabel, priceFormat) {
+    if (!data) return;
+    const holdings = Object.entries(BUY_HOLD_COLORS).map(([ticker, color]) => {
+      const series = chart.addLineSeries({
+        color, lineWidth: 1, visible: state.buyHoldVisible,
+        priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        ...(priceFormat && { priceFormat }),
+      });
+      series.setData(data[ticker].points);
+      return { ticker, color, series };
+    });
+    state.buyHoldSeries = holdings.map(({ series }) => series);
+
+    function updateLegend(param) {
+      const hovering = Boolean(param && param.time);
+      const labels = holdings.map(({ ticker, color, series }) => {
+        const value = hovering ? param.seriesData.get(series)?.value : data[ticker].summary;
+        return "<span style='color:" + color + "'>" + ticker + "</span> <b>" + format(value) + "</b>";
+      });
+      $("buyHoldLegend").innerHTML = (hovering || !summaryLabel ? "" : summaryLabel + " · ") + labels.join(" · ");
+    }
+    chart.subscribeCrosshairMove(updateLegend);
+    updateLegend();
+  }
+
   function renderGrowth(chart) {
     const p = state.payload;
-    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: "Strategy" });
-    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1.4, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, title: "" });
-    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1.2, priceLineVisible: false, lastValueVisible: true, title: "SPY" });
+    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "SPY" });
+    renderBuyHold(chart, p.growth.buyHold, fmtX, "");
+    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: STRATEGY_LINE_WIDTH, visible: state.strategyVisible, priceLineVisible: false, lastValueVisible: true, title: "Strategy" });
+    // Draw the static mix over the strategy, with gaps that reveal the teal line.
+    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed, priceLineVisible: false, lastValueVisible: false, title: "" });
+    state.strategySeries = s;
     s.setData(p.growth.strategy);
     f.setData(p.growth.static);
     b.setData(p.growth.spy);
@@ -380,6 +434,8 @@
 
   function renderDrawdown(chart) {
     const p = state.payload;
+    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "SPY", priceFormat: pctFormat() });
+    renderBuyHold(chart, p.drawdown.buyHold, fmtPct, "Max drawdown", pctFormat());
     const s = chart.addBaselineSeries({
       baseValue: { type: "price", price: 0 },
       topLineColor: "rgba(0,194,168,.9)",
@@ -387,15 +443,16 @@
       topFillColor2: "rgba(0,194,168,.02)",
       bottomLineColor: COLORS.strategy,
       bottomFillColor1: "rgba(0,194,168,.04)",
-      bottomFillColor2: "rgba(0,194,168,.24)",
-      lineWidth: 1.6,
+      bottomFillColor2: "rgba(0,194,168,.13)",
+      lineWidth: STRATEGY_LINE_WIDTH,
+      visible: state.strategyVisible,
       priceLineVisible: false,
       lastValueVisible: true,
       title: "Strategy",
       priceFormat: pctFormat(),
     });
-    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1.2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, title: "Static mix", priceFormat: pctFormat() });
-    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1.1, priceLineVisible: false, lastValueVisible: true, title: "SPY", priceFormat: pctFormat() });
+    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed, priceLineVisible: false, lastValueVisible: false, title: "Static mix", priceFormat: pctFormat() });
+    state.strategySeries = s;
     s.setData(p.drawdown.strategy);
     f.setData(p.drawdown.static);
     b.setData(p.drawdown.spy);
@@ -422,9 +479,19 @@
 
   function renderRolling(chart) {
     const p = state.payload;
-    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: 1.8, priceLineVisible: false, lastValueVisible: true, title: "Strategy", priceFormat: pctFormat() });
-    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1.2, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, title: "Static mix", priceFormat: pctFormat() });
-    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1.1, priceLineVisible: false, lastValueVisible: true, title: "SPY", priceFormat: pctFormat() });
+    if (p.rolling.summary.windows === 0) {
+      $("legend").textContent = "";
+      const notice = document.createElement("div");
+      notice.className = "loading";
+      notice.textContent = "24-month returns need at least 505 trading closes.";
+      $("chart").appendChild(notice);
+      return;
+    }
+    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "SPY", priceFormat: pctFormat() });
+    renderBuyHold(chart, p.rolling.buyHold, fmtPct, "Median", pctFormat());
+    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: STRATEGY_LINE_WIDTH, visible: state.strategyVisible, priceLineVisible: false, lastValueVisible: true, title: "Strategy", priceFormat: pctFormat() });
+    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed, priceLineVisible: false, lastValueVisible: false, title: "Static mix", priceFormat: pctFormat() });
+    state.strategySeries = s;
     s.setData(p.rolling.strategy);
     f.setData(p.rolling.static);
     b.setData(p.rolling.spy);
@@ -445,7 +512,7 @@
   function setRollingLegend() {
     const r = state.payload.rolling.summary;
     $("legend").innerHTML =
-      "Median <b>" + fmtPct(r.strategy["Median"]) + "</b>" +
+      "<span style='color:" + COLORS.strategy + "'>Strategy</span> · Median <b>" + fmtPct(r.strategy["Median"]) + "</b>" +
       " · Worst <b>" + fmtPct(r.strategy["Worst"]) + "</b>" +
       " · Best <b>" + fmtPct(r.strategy["Best"]) + "</b>" +
       " · <span class='muted'>" + r.windows.toLocaleString() + " windows</span>";
@@ -490,17 +557,22 @@
       p.params.mtum_weight + "% MTUM · " + p.params.derisk + "/" + p.params.rerisk + "% stop · " +
       p.params.cost.toFixed(0) + " bps · t+" + p.params.lag;
 
+    state.strategySeries = null;
+    state.buyHoldSeries = [];
     if (view === "growth") renderGrowth(chart);
     else if (view === "price") renderPrice(chart);
     else if (view === "weights") renderWeights(chart);
     else if (view === "signal") renderSignal(chart);
     else if (view === "drawdown") renderDrawdown(chart);
     else renderRolling(chart);
+    $("strategyToggle").hidden = !state.strategySeries;
+    $("buyHoldToggle").hidden = !state.buyHoldSeries.length;
+    $("buyHoldLegend").hidden = !state.buyHoldSeries.length || !state.buyHoldVisible;
 
     $("dataDate").textContent = p.meta.sampleShort;
     $("statsLine").textContent =
       "CAGR " + fmtPct(p.metrics.CAGR, 2) + " · Vol " + fmtPct(p.metrics.Volatility, 2) +
-      " · Sharpe " + p.metrics.Sharpe.toFixed(2) + " · Beta " + p.metrics.Beta.toFixed(2) +
+      " · Sharpe " + fmtNumber(p.metrics.Sharpe) + " · Beta " + fmtNumber(p.metrics.Beta) +
       " · Max DD " + fmtPct(p.metrics.MaxDrawdown, 2);
     applyRange();
   }
@@ -509,6 +581,23 @@
   /* controls / boot                                                     */
   /* ------------------------------------------------------------------ */
   function bind() {
+    const buyHoldToggle = $("buyHoldToggle");
+    buyHoldToggle.addEventListener("click", () => {
+      state.buyHoldVisible = !state.buyHoldVisible;
+      for (const series of state.buyHoldSeries) {
+        series.applyOptions({ visible: state.buyHoldVisible });
+      }
+      buyHoldToggle.classList.toggle("active", state.buyHoldVisible);
+      buyHoldToggle.setAttribute("aria-pressed", String(state.buyHoldVisible));
+      $("buyHoldLegend").hidden = !state.buyHoldVisible;
+    });
+    const strategyToggle = $("strategyToggle");
+    strategyToggle.addEventListener("click", () => {
+      if (!state.strategySeries) return;
+      state.strategyVisible = !state.strategyVisible;
+      state.strategySeries.applyOptions({ visible: state.strategyVisible });
+      strategyToggle.textContent = state.strategyVisible ? "Hide strategy" : "Show strategy";
+    });
     document.querySelectorAll("#viewbar button").forEach((b) => {
       b.addEventListener("click", () => {
         if (state.view === b.dataset.view) return;
@@ -520,9 +609,6 @@
     });
     document.querySelectorAll("#rangeGroup button").forEach((b) => {
       b.addEventListener("click", () => {
-        if (state.range === b.dataset.range) return;
-        document.querySelectorAll("#rangeGroup button").forEach((x) => x.classList.remove("active"));
-        b.classList.add("active");
         state.range = b.dataset.range;
         applyRange();
       });

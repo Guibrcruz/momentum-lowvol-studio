@@ -66,6 +66,9 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   gap: 10px; padding: 0 12px; border-bottom: 1px solid #141a23;
 }
 .chart-title { font-size: 13px; font-weight: 700; color: #d8dee8; white-space: nowrap; }
+.chart-details { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chart-legends { display: grid; min-width: 0; gap: 3px; }
+.chart-details .top-btn { flex: none; white-space: nowrap; }
 .legend { color: var(--muted); font-family: var(--mono); font-size: 9.5px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .legend b { color: #c8d0dc; font-weight: 500; }
 .legend .pos { color: var(--green); }

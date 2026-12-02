@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Momentum × Low Vol chart</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <div id="app">
@@ -42,7 +42,15 @@
 
   <div id="charthead">
     <div class="chart-title" id="chartTitle">Growth of $1</div>
-    <div class="legend" id="legend">Loading…</div>
+    <div class="chart-details">
+      <div class="chart-legends">
+        <div class="legend" id="legend">Loading…</div>
+        <div class="legend" id="buyHoldLegend" hidden></div>
+      </div>
+      <button class="top-btn" type="button" id="buyHoldToggle" aria-pressed="false"
+        aria-controls="chart buyHoldLegend" title="Compare 100% MTUM and 100% USMV" hidden>Buy &amp; hold</button>
+      <button class="top-btn" type="button" id="strategyToggle" hidden>Hide strategy</button>
+    </div>
   </div>
 
   <div id="chart"></div>
@@ -54,6 +62,6 @@
 </div>
 
 <script src="lightweight-charts.standalone.production.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
