@@ -28,9 +28,6 @@
     if (v == null || !isFinite(v)) return "—";
     return v.toFixed(2) + "x";
   }
-  function fmtNumber(v) {
-    return Number.isFinite(v) ? v.toFixed(2) : "—";
-  }
   function fmtDate(time) {
     if (!time) return "";
     if (typeof time === "string") {
@@ -74,7 +71,7 @@
   }
 
   function setFrameHeight() {
-    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 610 }, "*");
+    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 530 }, "*");
   }
 
   /* ------------------------------------------------------------------ */
@@ -97,21 +94,21 @@
       width: el.clientWidth,
       height: el.clientHeight,
       layout: {
-        background: { type: LightweightCharts.ColorType.Solid, color: "#0b0e11" },
-        textColor: "#8b96a8",
-        fontSize: 10,
+        background: { type: LightweightCharts.ColorType.Solid, color: "#101923" },
+        textColor: "#a9bacb",
+        fontSize: 11,
         fontFamily: "Inter, Segoe UI, system-ui, sans-serif",
         attributionLogo: true,
       },
-      grid: { vertLines: { color: "#141a23" }, horzLines: { color: "#141a23" } },
+      grid: { vertLines: { color: "#1d2b39" }, horzLines: { color: "#1d2b39" } },
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal,
         vertLine: { color: "#3a4556", width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: "#1c2330" },
         horzLine: { color: "#3a4556", width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: "#1c2330" },
       },
-      rightPriceScale: { borderColor: "#232b38", scaleMargins: { top: 0.14, bottom: 0.09 } },
+      rightPriceScale: { borderColor: "#263545", scaleMargins: { top: 0.12, bottom: 0.09 } },
       timeScale: {
-        borderColor: "#232b38",
+        borderColor: "#263545",
         timeVisible: false,
         secondsVisible: false,
         rightOffset: 0,
@@ -126,15 +123,6 @@
       handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
       localization: {
         priceFormatter: (v) => v.toFixed(2),
-      },
-      watermark: {
-        visible: true,
-        text: "MOMENTUM × LOW VOL",
-        color: "rgba(255,255,255,.025)",
-        fontSize: 42,
-        fontFamily: "Inter, Segoe UI, sans-serif",
-        horzAlign: "center",
-        vertAlign: "center",
       },
     });
     state.chart = chart;
@@ -534,28 +522,16 @@
       rolling: "Rolling 24-month return",
     };
     const notes = {
-      growth: "Teal = strategy (net) · orange dashed = static mix · gray = SPY" + (state.log ? " · log scale" : " · linear scale"),
-      price: "Adjusted OHLC · " + p.prices.mode + "; full log in Trades & costs",
+      growth: "All series start at $1. Strategy returns are net of trading costs.",
+      price: "Adjusted OHLC · " + p.prices.mode + " · Full log in Trades & costs",
       weights: "Daily weights after each rebalance · MTUM vs USMV",
       signal: "MTUM month-end close vs its trailing high · dashed lines = stop and re-risk",
       drawdown: "Negative values are declines from the previous peak",
-      rolling: "Overlapping 504-trading-day returns; windows are not independent",
-    };
-    const viewNotes = {
-      growth: "All series start at 1",
-      price: "Selected ETF only",
-      weights: "MTUM vs USMV",
-      signal: "Drawdown stop",
-      drawdown: "Peak-to-trough",
-      rolling: "24-month horizon",
+      rolling: "Returns cover overlapping 504-trading-day windows",
     };
     $("chartTitle").textContent = titles[view] || "";
     $("chartNote").textContent = notes[view] || "";
-    $("logBtn").style.display = view === "growth" ? "" : "none";
-    $("viewNote").textContent = viewNotes[view] || "";
-    $("strategySub").textContent =
-      p.params.mtum_weight + "% MTUM · " + p.params.derisk + "/" + p.params.rerisk + "% stop · " +
-      p.params.cost.toFixed(0) + " bps · t+" + p.params.lag;
+    $("logBtn").hidden = view !== "growth";
 
     state.strategySeries = null;
     state.buyHoldSeries = [];
@@ -569,11 +545,6 @@
     $("buyHoldToggle").hidden = !state.buyHoldSeries.length;
     $("buyHoldLegend").hidden = !state.buyHoldSeries.length || !state.buyHoldVisible;
 
-    $("dataDate").textContent = p.meta.sampleShort;
-    $("statsLine").textContent =
-      "CAGR " + fmtPct(p.metrics.CAGR, 2) + " · Vol " + fmtPct(p.metrics.Volatility, 2) +
-      " · Sharpe " + fmtNumber(p.metrics.Sharpe) + " · Beta " + fmtNumber(p.metrics.Beta) +
-      " · Max DD " + fmtPct(p.metrics.MaxDrawdown, 2);
     applyRange();
   }
 
@@ -587,7 +558,6 @@
       for (const series of state.buyHoldSeries) {
         series.applyOptions({ visible: state.buyHoldVisible });
       }
-      buyHoldToggle.classList.toggle("active", state.buyHoldVisible);
       buyHoldToggle.setAttribute("aria-pressed", String(state.buyHoldVisible));
       $("buyHoldLegend").hidden = !state.buyHoldVisible;
     });
@@ -598,12 +568,16 @@
       state.strategySeries.applyOptions({ visible: state.strategyVisible });
       strategyToggle.textContent = state.strategyVisible ? "Hide strategy" : "Show strategy";
     });
-    document.querySelectorAll("#viewbar button").forEach((b) => {
-      b.addEventListener("click", () => {
-        if (state.view === b.dataset.view) return;
-        document.querySelectorAll("#viewbar button").forEach((x) => x.classList.remove("active"));
-        b.classList.add("active");
-        state.view = b.dataset.view;
+    const viewButtons = document.querySelectorAll("#viewbar button");
+    viewButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        if (state.view === button.dataset.view) return;
+        state.view = button.dataset.view;
+        viewButtons.forEach((item) => {
+          const active = item === button;
+          item.classList.toggle("active", active);
+          item.setAttribute("aria-pressed", String(active));
+        });
         render();
       });
     });
@@ -615,14 +589,11 @@
     });
     $("logBtn").addEventListener("click", () => {
       state.log = !state.log;
-      $("logBtn").classList.toggle("active", state.log);
+      $("logBtn").setAttribute("aria-pressed", String(state.log));
       if (state.chart && state.view === "growth") {
         state.chart.priceScale("right").applyOptions({
           mode: state.log ? LightweightCharts.PriceScaleMode.Logarithmic : LightweightCharts.PriceScaleMode.Normal,
         });
-        $("chartNote").textContent =
-          "Teal = strategy (net) · orange dashed = static mix · gray = SPY" +
-          (state.log ? " · log scale" : " · linear scale");
       }
     });
     window.addEventListener("resize", () => {
@@ -632,31 +603,11 @@
         applyRange();
       }
     });
-    $("logBtn").classList.toggle("active", state.log);
-  }
-
-  function keepSidebarOpen() {
-    try {
-      const doc = window.parent.document;
-      const sidebar = doc.querySelector('[data-testid="stSidebar"]');
-      if (!sidebar || sidebar.getBoundingClientRect().width >= 50) return;
-      const button = doc.querySelector('[data-testid="stExpandSidebarButton"]');
-      if (button) button.click();
-    } catch (e) {
-      /* The component can also run outside the Streamlit page. */
-    }
-  }
-
-  function pinSidebar() {
-    keepSidebarOpen();
-    setTimeout(keepSidebarOpen, 150);
-    setTimeout(keepSidebarOpen, 600);
   }
 
   function applyPayload(payload) {
     state.payload = payload;
     render();
-    pinSidebar();
   }
 
   window.addEventListener("message", (event) => {
@@ -670,7 +621,6 @@
     window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }, "*");
     setFrameHeight();
     bind();
-    pinSidebar();
     const el = $("chart");
     if (el && !el.dataset.ready) {
       el.dataset.ready = "1";

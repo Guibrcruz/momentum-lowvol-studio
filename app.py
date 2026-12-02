@@ -30,56 +30,76 @@ GROUP_NAME = "Group CD"
 DATA_VERSION = ml.FACTOR_LAST_CLOSE
 
 st.set_page_config(
-    page_title=f"Momentum × Low Vol | {GROUP_NAME}",
+    page_title=f"Momentum × Low Vol | {GROUP_NAME} | V2",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 st.markdown(
     """
     <style>
-    .stApp {background: #0b0e11; color: #e7ebf2;}
-    [data-testid="stHeader"] {background: #0b0e11;}
-    [data-testid="stToolbar"] {display: none;}
+    .stApp {background: #0b1119; color: #eff4f9;}
+    [data-testid="stHeader"] {background: #0b1119;}
+    [data-testid="stToolbarActions"], [data-testid="stAppDeployButton"] {display: none;}
+    [data-testid="stExpandSidebarButton"] {
+        gap: .35rem; padding: 0 .65rem; border: 1px solid #263545; border-radius: 8px;
+        color: #aebdcb; background: #111c28;
+    }
+    [data-testid="stExpandSidebarButton"]::after {content: "Scenario settings"; font-size: .78rem;}
     #MainMenu, footer {visibility: hidden;}
-    .block-container {padding: .45rem 1.25rem 2.2rem; max-width: 1500px;}
-    h1, h2, h3 {color: #e7ebf2; letter-spacing: -.3px;}
-    p, li, .stMarkdown {color: #aeb8c6;}
-    [data-testid="stSidebar"] {background: #0f1318; border-right: 1px solid #232b38;}
-    [data-testid="stSidebar"] .block-container {padding: 1.1rem .9rem;}
-    [data-testid="stSidebar"] h3 {font-size: 13px; letter-spacing: 1.2px; color: #00c2a8;}
+    .block-container {padding: 4.1rem clamp(.85rem, 3vw, 2.6rem) 2.5rem; max-width: 1580px;}
+    h1, h2, h3 {color: #eff4f9; letter-spacing: -.025em;}
+    p, li, .stMarkdown {color: #aebdcb;}
+    [data-testid="stSidebar"] {background: #101923; border-right: 1px solid #263545;}
+    [data-testid="stSidebar"] h2 {font-size: 1.15rem; padding: 0;}
+    [data-testid="stSidebar"] h4 {font-size: .82rem; padding: .15rem 0 0; color: #91a7ba;}
+    [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {line-height: 1.4;}
     [data-testid="stMetric"] {
-        background: #131820; border: 1px solid #232b38; border-radius: 8px;
-        padding: 9px 11px; min-height: 74px;
+        background: #111c28; border: 1px solid #253747; border-radius: 12px;
+        padding: .7rem .85rem; min-height: 76px;
     }
-    [data-testid="stMetricValue"] {color: #e7ebf2; font-size: 1.45rem; letter-spacing: -.4px;}
-    [data-testid="stMetricLabel"] {color: #8b96a8; font-size: .72rem; text-transform: uppercase; letter-spacing: .5px;}
-    [data-testid="stMetricDelta"] {font-size: .7rem;}
-    .stTabs [data-baseweb="tab-list"] {gap: 4px; border-bottom: 1px solid #232b38;}
-    .stTabs [data-baseweb="tab"] {color: #8b96a8; font-size: 11px; font-weight: 600; padding: 8px 10px;}
-    .stTabs [aria-selected="true"] {color: #00c2a8;}
-    [data-testid="stDataFrame"] {border: 1px solid #232b38; border-radius: 8px;}
-    [data-testid="stExpander"] {background: #131820; border: 1px solid #232b38; border-radius: 8px;}
+    [data-testid="stMetricValue"] {color: #eff4f9; font-size: clamp(1.18rem, 2.2vw, 1.65rem); letter-spacing: -.035em; font-variant-numeric: tabular-nums;}
+    [data-testid="stMetricLabel"] p {color: #a9bacb; font-size: .8rem;}
+    .st-key-overview [data-testid="stHorizontalBlock"],
+    .st-key-performance-metrics [data-testid="stHorizontalBlock"] {
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55rem;
+    }
+    .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(5, minmax(0, 1fr));}
+    .st-key-overview [data-testid="stColumn"],
+    .st-key-performance-metrics [data-testid="stColumn"] {width: auto !important; min-width: 0;}
+    .stTabs [role="tablist"] {gap: .4rem; border-bottom: 1px solid #263545;}
+    .stTabs [role="tab"] {color: #a9bacb; font-size: .86rem; font-weight: 600;}
+    .stTabs [aria-selected="true"] {color: #53e2c6;}
+    [data-testid="stDataFrame"] {border: 1px solid #263545; border-radius: 10px;}
+    [data-testid="stExpander"] {background: #15212e; border-radius: 9px;}
     .stButton button {
-        background: #131820; color: #c8d0dc; border: 1px solid #2b3544;
-        border-radius: 5px; font-size: 11px;
+        background: #15212e; color: #d3deea; border: 1px solid #304357;
+        border-radius: 8px; font-size: .82rem;
     }
-    .stButton button:hover {border-color: #00c2a8; color: #00c2a8;}
-    .topline {
-        display: flex; align-items: center; justify-content: space-between;
-        color: #6f7b8d; font-size: 10px; letter-spacing: .7px; text-transform: uppercase;
-        padding: 2px 2px 8px;
+    .stButton button:hover {border-color: #53e2c6; color: #53e2c6;}
+    .dashboard-header {
+        display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap;
+        gap: .6rem 1.25rem; padding-bottom: .15rem;
     }
-    .topline b {color: #c8d0dc; font-weight: 600;}
-    .badge {
-        display: inline-block; padding: 3px 7px; border-radius: 4px; font-size: 9px;
-        font-weight: 700; letter-spacing: .5px;
+    .dashboard-title h1 {margin: 0; padding: 0; font-size: clamp(1.8rem, 4vw, 2.9rem); line-height: 1.1;}
+    .dashboard-title p {margin: .45rem 0 0; color: #9cacc0; font-size: .86rem;}
+    .scenario-summary {display: grid; justify-items: end; gap: .4rem; padding-top: .2rem;}
+    .scenario-state {
+        color: #72ecd5; background: #122e31; border: 1px solid #255255;
+        border-radius: 99px; padding: .24rem .65rem; font-size: .75rem; font-weight: 700;
     }
-    .badge.base {color: #00c2a8; background: rgba(0,194,168,.12); border: 1px solid rgba(0,194,168,.28);}
-    .badge.custom {color: #f0b90b; background: rgba(240,185,11,.1); border: 1px solid rgba(240,185,11,.28);}
-    .side-note {color: #6f7b8d; font-size: 9px; line-height: 1.45;}
-    .side-title {color: #00c2a8; font-size: 11px; font-weight: 700; letter-spacing: 1.1px; margin-bottom: 2px;}
-    div[data-testid="stAlert"] {border-radius: 7px; font-size: 11px;}
+    .scenario-state.custom {color: #ffd58a; background: #302515; border-color: #644a2d;}
+    .scenario-summary p {margin: 0; color: #aebdcb; font-size: .78rem; font-variant-numeric: tabular-nums;}
+    div[data-testid="stAlert"] {border-radius: 9px;}
+    @media (max-width: 900px) {
+        .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(3, minmax(0, 1fr));}
+    }
+    @media (max-width: 620px) {
+        .block-container {padding-top: 3.65rem;}
+        .st-key-overview [data-testid="stHorizontalBlock"],
+        .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(2, minmax(0, 1fr));}
+        .scenario-summary {justify-items: start;}
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -482,11 +502,8 @@ def reset_defaults() -> None:
 
 
 with st.sidebar:
-    st.markdown("<div class='side-title'>ASSUMPTIONS</div>", unsafe_allow_html=True)
-    st.caption(
-        f"{GROUP_NAME} · 2270 candidate strategy. Defaults are the Momentum × Low Vol "
-        "baseline, 2014–2026."
-    )
+    st.header("Scenario settings")
+    st.markdown("#### Strategy")
     mtum_weight = st.slider(
         "MTUM weight when risk-on (%)",
         50,
@@ -530,57 +547,50 @@ with st.sidebar:
         key="lookback",
         help="The trailing high used to measure the drawdown. The baseline is 6 months.",
     )
-    cost = st.slider(
-        "Transaction cost (bps per side)",
-        0,
-        30,
-        step=1,
-        key="cost",
-        help="Commission, spread and slippage. The baseline is 5 bps.",
-    )
-    lag = st.slider(
-        "Execution lag (trading sessions)",
-        1,
-        3,
-        step=1,
-        key="lag",
-        help="Month-end signal; trade at the close of the lag-th session after month-end.",
-    )
-    capital_was_invalid = st.session_state["capital"] is None
-    if capital_was_invalid:
-        st.session_state["capital"] = st.session_state.get("last_valid_capital", BASELINE["capital"])
-    capital = st.number_input(
-        "Initial capital (USD)",
-        10_000,
-        1_000_000,
-        value=None,
-        step=10_000,
-        key="capital",
-    )
-    st.session_state["last_valid_capital"] = capital
-    if capital_was_invalid:
-        st.caption("Using the last valid capital amount. Enter $10,000 to $1,000,000.")
-    candle = st.selectbox(
-        "ETF for the candle view",
-        TICKERS,
-        key="candle",
-        help="The Price & trades view shows this ETF's candles and its own buy/sell legs.",
-    )
-    show_all_legs = st.checkbox(
-        "Show all monthly rebalance legs",
-        key="show_all_legs",
-        help="Off: show only legs when the drawdown state changes. On: show every monthly rebalance.",
-    )
+    with st.expander("Execution & capital"):
+        cost = st.slider(
+            "Transaction cost (bps per side)",
+            0,
+            30,
+            step=1,
+            key="cost",
+            help="Commission, spread and slippage. The baseline is 5 bps.",
+        )
+        lag = st.slider(
+            "Execution lag (trading sessions)",
+            1,
+            3,
+            step=1,
+            key="lag",
+            help="Month-end signal. Trade at the close of the selected session after month-end.",
+        )
+        capital_was_invalid = st.session_state["capital"] is None
+        if capital_was_invalid:
+            st.session_state["capital"] = st.session_state.get("last_valid_capital", BASELINE["capital"])
+        capital = st.number_input(
+            "Initial capital (USD)",
+            10_000,
+            1_000_000,
+            value=None,
+            step=10_000,
+            key="capital",
+        )
+        st.session_state["last_valid_capital"] = capital
+        if capital_was_invalid:
+            st.caption("Using the last valid capital amount. Enter $10,000 to $1,000,000.")
+    with st.expander("Chart options"):
+        candle = st.selectbox(
+            "ETF for the candle view",
+            TICKERS,
+            key="candle",
+            help="The Price & trades view shows this ETF's candles and its own buy/sell legs.",
+        )
+        show_all_legs = st.checkbox(
+            "Show all monthly rebalance legs",
+            key="show_all_legs",
+            help="By default, the chart shows legs when the drawdown state changes.",
+        )
     st.button("Reset to baseline", width="stretch", on_click=reset_defaults)
-    st.markdown(
-        "<div class='side-note' style='margin-top:10px'>"
-        "<b style='color:#c8d0dc'>Baseline</b><br>"
-        "70% MTUM / 30% USMV when risk-on · 10% stop · 5% re-risk · "
-        "6-month high · 5 bps cost · t+1 close.<br><br>"
-        "Risk-off is 30% MTUM / 70% USMV. The static mix holds 70/30 every month."
-        "</div>",
-        unsafe_allow_html=True,
-    )
 
 # --------------------------------------------------------------------------- #
 # Run
@@ -631,11 +641,18 @@ last_close = equity.index[-1].date()
 # --------------------------------------------------------------------------- #
 st.markdown(
     f"""
-    <div class="topline">
-      <div><b>{GROUP_NAME.upper()}</b> · 2270 STRATEGY LAB · <b>MOMENTUM × LOW VOL</b></div>
-      <div><span class="badge {'base' if baseline else 'custom'}">
-        {'BASELINE' if baseline else 'CUSTOM SCENARIO'}
-      </span></div>
+    <div class="dashboard-header">
+      <div class="dashboard-title">
+        <h1>Momentum × Low Vol</h1>
+        <p>{GROUP_NAME} · MTUM and USMV · {pd.Timestamp(ml.FACTOR_START):%b %Y}–{last_close:%b %Y}</p>
+      </div>
+      <div class="scenario-summary">
+        <span class="scenario-state {'baseline' if baseline else 'custom'}">
+          {'Baseline' if baseline else 'Custom scenario'}
+        </span>
+        <p>{mtum_weight}% MTUM risk-on · {derisk}% stop · {rerisk}% re-risk · {lookback}m high</p>
+        <p>{cost:.0f} bps per side · t+{lag} close</p>
+      </div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -644,14 +661,26 @@ st.markdown(
 if last_close < pd.Timestamp(ml.FACTOR_LAST_CLOSE).date():
     st.warning(f"Price history is available through {last_close:%d %B %Y}. Results use this shorter sample.")
 
+final_s = float(capital) * payload["growth"]["final"]["strategy"]
+final_f = float(capital) * payload["growth"]["final"]["static"]
+final_b = float(capital) * payload["growth"]["final"]["spy"]
+headline = payload["metrics"]
+with st.container(key="overview"):
+    growth_card, risk_card, sharpe_card, value_card = st.columns(4)
+    growth_card.metric("CAGR, net", format_metric(headline["CAGR"], ".2%"), help="Compound annual growth rate after transaction costs.")
+    risk_card.metric(
+        "Max drawdown",
+        format_metric(headline["MaxDrawdown"], ".2%"),
+        help=f"{headline['MaxDrawdownPeak']} to {headline['MaxDrawdownTrough']}.",
+    )
+    sharpe_card.metric("Sharpe ratio", format_metric(headline["Sharpe"], ".2f"), help="Annualized excess return per unit of risk.")
+    value_card.metric("Final value", f"${final_s:,.0f}", help=f"Portfolio value from ${capital:,.0f} starting capital.")
+
 factor_chart(payload=payload, key="factor_chart")
 
 st.caption(
-    "Chart: **Growth** for cumulative performance · **Price & trades** for the selected ETF's "
-    "candles and its material buy/sell legs · **Weights** for the MTUM/USMV split · "
-    "**Drawdown stop** for the signal · **Drawdown** and **Rolling 24m** for risk. "
-    "Select **Buy & hold** to compare 100% MTUM and 100% USMV over the same dates, "
-    "using dividend-adjusted prices before transaction costs."
+    "**Buy & hold** compares holding MTUM or USMV over the same dates, "
+    "using dividend-adjusted prices before trading costs."
 )
 if result["targets"].index[0] > equity.index[0]:
     first_trade = result["strategy"]["trades"]["ExecDate"].min()
@@ -757,31 +786,6 @@ else:
     )
     alpha_reading_text = ""
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("CAGR, net", f"{metrics['CAGR']:.2%}", help="Compound annual growth rate after transaction costs.")
-c2.metric("Volatility", f"{metrics['Volatility']:.2%}", help="Annualized standard deviation of daily returns.")
-c3.metric("Sharpe ratio", f"{metrics['Sharpe']:.2f}", help="Excess return per unit of total risk, annualized.")
-c4.metric("Beta vs SPY", f"{metrics['Beta']:.2f}", help="Daily regression slope. Beta is NOT annualized.")
-
-c5, c6, c7, c8 = st.columns(4)
-c5.metric(alpha_kpi_label, alpha_kpi_value, help=alpha_kpi_help)
-c6.metric("IR vs SPY", f"{metrics['InformationRatio']:.2f}", help="Active return per unit of tracking error vs SPY.")
-c7.metric(
-    "Max drawdown",
-    f"{metrics['MaxDrawdown']:.2%}",
-    help=f"{metrics['MaxDrawdownPeak'].date()} to {metrics['MaxDrawdownTrough'].date()}.",
-)
-c8.metric("Worst 24 months", format_metric(rolling.loc["Worst", "Strategy"], ".2%"), help="Worst overlapping 24-month return in the sample.")
-
-final_s = float(capital) * payload["growth"]["final"]["strategy"]
-final_f = float(capital) * payload["growth"]["final"]["static"]
-final_b = float(capital) * payload["growth"]["final"]["spy"]
-st.caption(
-    f"Final value of \\${capital:,.0f}: **\\${final_s:,.0f}** · static mix: **\\${final_f:,.0f}** · "
-    f"SPY: **\\${final_b:,.0f}** · trades: {tr['Trades']} · rebalances: {tr['Rebalances']} · "
-    f"costs: \\${tr['TotalFees']:,.0f}"
-)
-
 # --------------------------------------------------------------------------- #
 # Tabs
 # --------------------------------------------------------------------------- #
@@ -791,6 +795,16 @@ tab_perf, tab_risk, tab_trades, tab_method = st.tabs(
 
 with tab_perf:
     st.subheader("Headline measures")
+    with st.container(key="performance-metrics"):
+        c1, c2, c3, c4, c5 = st.columns(5)
+        c1.metric("Volatility", f"{metrics['Volatility']:.2%}", help="Annualized standard deviation of daily returns.")
+        c2.metric("Beta vs SPY", f"{metrics['Beta']:.2f}", help="Daily regression slope.")
+        c3.metric(alpha_kpi_label, alpha_kpi_value, help=alpha_kpi_help)
+        c4.metric("IR vs SPY", f"{metrics['InformationRatio']:.2f}", help="Active return per unit of tracking error vs SPY.")
+        c5.metric("Worst 24 months", format_metric(rolling.loc["Worst", "Strategy"], ".2%"), help="Worst overlapping 24-month return in the sample.")
+    st.caption(
+        f"From \\${capital:,.0f} starting capital · Static mix **\\${final_f:,.0f}** · SPY **\\${final_b:,.0f}**"
+    )
     static_label = f"Static {int(mtum_weight)}/{100 - int(mtum_weight)}"
     if factor_stats:
         strategy_alpha_text = (
