@@ -22,8 +22,7 @@ BASELINE = {
     "cost": 5.0,
     "lag": 2,
     "capital": 100_000,
-    "use_weekly_schedule": False,
-    "rebalance_weeks": 4,
+    "rebalance_period": "Calendar month-end",
 }
 TICKERS = ["MTUM", "USMV"]
 CURVE_LABELS = {
@@ -646,30 +645,24 @@ with st.sidebar:
         help="Number of completed month-end closes used to find MTUM's trailing high.",
     )
     st.markdown("#### Rebalancing")
-    use_weekly_schedule = st.toggle(
-        "Use an interval in weeks",
-        key="use_weekly_schedule",
-        help="The baseline checks the rule at calendar month-end.",
+    weekly_periods = {
+        f"{weeks} {'week' if weeks == 1 else 'weeks'}": weeks for weeks in range(1, 13)
+    }
+    rebalance_periods = list(weekly_periods)
+    rebalance_periods.insert(4, BASELINE["rebalance_period"])
+    rebalance_period = st.select_slider(
+        "Rebalancing period",
+        options=rebalance_periods,
+        key="rebalance_period",
+        help="Calendar month-end is the baseline. Week intervals check on the last trading session of each scheduled week.",
     )
-    weekly_interval = st.slider(
-        "Rebalancing period (weeks)",
-        1,
-        12,
-        step=1,
-        key="rebalance_weeks",
-        disabled=not use_weekly_schedule,
-        help="Check on the last trading session of each scheduled week.",
-    )
-    if not use_weekly_schedule:
-        st.caption("Calendar month-end")
 
-rebalance_weeks = int(weekly_interval) if use_weekly_schedule else None
+rebalance_weeks = weekly_periods.get(rebalance_period)
 if rebalance_weeks is None:
-    schedule_label = "Calendar month-end"
+    schedule_label = rebalance_period
     regime_unit = "months"
 else:
-    week_unit = "week" if rebalance_weeks == 1 else "weeks"
-    schedule_label = f"Every {rebalance_weeks} {week_unit}"
+    schedule_label = f"Every {rebalance_period}"
     regime_unit = "checks"
 
 with st.container(key="header-menus", width="content", horizontal=True, vertical_alignment="center"):
