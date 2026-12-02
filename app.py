@@ -22,6 +22,8 @@ BASELINE = {
     "cost": 5.0,
     "lag": 2,
     "capital": 100_000,
+    "use_weekly_schedule": False,
+    "rebalance_weeks": 4,
 }
 TICKERS = ["MTUM", "USMV"]
 CURVE_LABELS = {
@@ -204,6 +206,7 @@ def run_scenario(
     cost: float,
     lag: int,
     capital: float,
+    rebalance_weeks: int | None,
 ) -> dict:
     # Include the price snapshot in the cache key.
     return ml.run_factor_scenario(
@@ -215,6 +218,7 @@ def run_scenario(
         cost_bps=float(cost),
         lag=int(lag),
         initial_cash=float(capital),
+        rebalance_weeks=rebalance_weeks,
     )
 
 
@@ -228,6 +232,7 @@ def sensitivity(
     cost: float,
     lag: int,
     capital: float,
+    rebalance_weeks: int | None,
 ) -> dict:
     def one(cost_bps: float, lookback_months: int, stop: float, recovery: float) -> dict:
         try:
@@ -240,6 +245,7 @@ def sensitivity(
                 cost_bps=float(cost_bps),
                 lag=int(lag),
                 initial_cash=float(capital),
+                rebalance_weeks=rebalance_weeks,
             )
             metrics = ml.performance_metrics(
                 result["strategy"]["equity"], result["spy"], result["rf_daily"]
@@ -509,6 +515,7 @@ def build_payload(
             "derisk": int(params["derisk"]),
             "rerisk": int(params["rerisk"]),
             "lookback": int(params["lookback"]),
+            "rebalance_weeks": params["rebalance_weeks"],
             "cost": float(params["cost"]),
             "lag": int(params["lag"]),
             "capital": float(params["capital"]),
@@ -609,7 +616,7 @@ with st.sidebar:
         25,
         step=1,
         key="derisk",
-        help="Cut momentum when its month-end close is this far below its trailing high.",
+        help="Cut momentum when MTUM closes this far below its trailing month-end high on a signal date.",
     )
     max_rerisk = min(20, derisk - 1)
     previous_max_rerisk = st.session_state.get("max_rerisk", max_rerisk)
@@ -636,8 +643,35 @@ with st.sidebar:
         12,
         step=1,
         key="lookback",
-        help="The trailing high used to measure the drawdown. The baseline is 6 months.",
+        help="Number of completed month-end closes used to find MTUM's trailing high.",
     )
+    st.markdown("#### Rebalancing")
+    use_weekly_schedule = st.toggle(
+        "Use an interval in weeks",
+        key="use_weekly_schedule",
+        help="The baseline checks the rule at calendar month-end.",
+    )
+    weekly_interval = st.slider(
+        "Rebalancing period (weeks)",
+        1,
+        12,
+        step=1,
+        key="rebalance_weeks",
+        disabled=not use_weekly_schedule,
+        help="Check on the last trading session of each scheduled week.",
+    )
+    if not use_weekly_schedule:
+        st.caption("Calendar month-end")
+
+rebalance_weeks = int(weekly_interval) if use_weekly_schedule else None
+if rebalance_weeks is None:
+    schedule_label = "Calendar month-end"
+    regime_unit = "months"
+else:
+    week_unit = "week" if rebalance_weeks == 1 else "weeks"
+    schedule_label = f"Every {rebalance_weeks} {week_unit}"
+    regime_unit = "checks"
+
 with st.container(key="header-menus", width="content", horizontal=True, vertical_alignment="center"):
     with st.popover("Execution & Capital"):
         cost = st.slider(
@@ -654,7 +688,7 @@ with st.container(key="header-menus", width="content", horizontal=True, vertical
             3,
             step=1,
             key="lag",
-            help="Month-end signal. Trade at the close of the selected session after month-end.",
+            help="Trade at the close of the selected trading session after the signal.",
         )
         capital_was_invalid = st.session_state["capital"] is None
         if capital_was_invalid:
@@ -686,6 +720,7 @@ try:
         float(cost),
         int(lag),
         float(capital),
+        rebalance_weeks,
     )
 except Exception as exc:
     st.error(f"Could not run the backtest: {exc}")
@@ -699,6 +734,7 @@ baseline = (
     and abs(float(cost) - BASELINE["cost"]) < 1e-9
     and int(lag) == BASELINE["lag"]
     and int(capital) == int(BASELINE["capital"])
+    and rebalance_weeks is None
 )
 
 params = {
@@ -706,6 +742,7 @@ params = {
     "derisk": int(derisk),
     "rerisk": int(rerisk),
     "lookback": int(lookback),
+    "rebalance_weeks": rebalance_weeks,
     "cost": float(cost),
     "lag": int(lag),
     "capital": float(capital),
@@ -755,7 +792,7 @@ st.markdown(
           {'Baseline' if baseline else 'Custom scenario'}
         </span>
         <p>{mtum_weight}% MTUM risk-on · {derisk}% stop · {rerisk}% re-risk · {lookback}m high</p>
-        <p>{cost:.0f} bps per side · t+{lag} close</p>
+        <p>{schedule_label} · {cost:.0f} bps per side · t+{lag} close</p>
       </div>
     </div>
     """,
@@ -809,7 +846,8 @@ with st.container():
     if show_strategy and result["targets"].index[0] > equity.index[0]:
         first_trade = result["strategy"]["trades"]["ExecDate"].min()
         st.caption(
-            f"The {lookback}-month lookback delays the first trade to {first_trade:%d %B %Y}. "
+            f"The first eligible signal is {result['targets'].index[0]:%d %B %Y}. "
+            f"The first trade is {first_trade:%d %B %Y}. "
             "The strategy holds cash until then."
         )
 
@@ -1076,14 +1114,14 @@ with tab_perf:
         c1.metric("Daily return correlation", f"{correlation:.2f}")
         c2.metric("Tracking error vs static", f"{tracking_error:.2%}")
         c3.metric("Regime switches", switches)
-        c4.metric("Average regime", f"{average_run:.1f} months")
+        c4.metric("Average regime", f"{average_run:.1f} {regime_unit}")
         st.caption(
-            f"Months risk-on / risk-off: **{int(counts.get(1, 0))} / {int(counts.get(0, 0))}** · "
+            f"{regime_unit.capitalize()} risk-on / risk-off: **{int(counts.get(1, 0))} / {int(counts.get(0, 0))}** · "
             f"average absolute weight difference: **{average_weight_gap:.1%}** · "
             f"information ratio vs static mix: **{ir_static}**."
         )
         st.caption(
-            "The static mix holds the same weights every month. The strategy changes the target only "
+            "The static mix targets the same weights at each rebalance. The strategy changes its target only "
             "when the drawdown stop or the recovery threshold fires. A high tracking error means the "
             "timing is active; it is not automatically additive."
         )
@@ -1133,15 +1171,16 @@ with tab_risk:
         risk_off = int((signal_state == 0).sum())
         regime_table = pd.DataFrame(
             {
-                "Months": [risk_on, risk_off],
+                regime_unit.capitalize(): [risk_on, risk_off],
                 "Share": [risk_on / len(signal_state), risk_off / len(signal_state)],
             },
             index=["Risk-on", "Risk-off"],
         )
         st.dataframe(regime_table.style.format({"Share": "{:.1%}"}), width="stretch")
         st.caption(
-            f"The latest MTUM drawdown is **{signal_dd.iloc[-1]:.2%}** from its trailing high; "
-            f"the state is **{'Risk-on' if int(signal_state.iloc[-1]) == 1 else 'Risk-off'}**. "
+            f"At the latest signal on {signal_dd.index[-1]:%d %B %Y}, MTUM stood "
+            f"**{signal_dd.iloc[-1]:.2%}** from its trailing high. "
+            f"The state was **{'Risk-on' if int(signal_state.iloc[-1]) == 1 else 'Risk-off'}**. "
             f"The stop is **{int(derisk)}%**, and the re-risk threshold is **{int(rerisk)}%**."
         )
 
@@ -1156,9 +1195,8 @@ with tab_risk:
         ]
         st.dataframe(pd.DataFrame(switch_rows), hide_index=True, width="stretch")
         st.caption(
-            "The stop reacts after the month-end close; it is not an intraday stop. The 2020 COVID "
-            "crash shows the limitation: the rule de-risked at the end of March, after the drawdown, "
-            "and then missed part of the April rebound."
+            "The rule uses scheduled closes and orders follow the execution lag. "
+            "The portfolio can suffer larger drawdowns between checks because both sleeves hold equities."
         )
 
 with tab_trades:
@@ -1185,7 +1223,7 @@ with tab_trades:
     st.caption(
         f"Total costs were **\\${tr['TotalFees']:,.0f}** on **\\${capital:,.0f}** of initial capital. "
         f"The average ticket was **\\${tr['AverageTrade']:,.0f}**; the static mix is charged the same "
-        "cost assumption at its monthly rebalance."
+        "cost assumption at each scheduled rebalance."
     )
 
     st.subheader("Cost, lookback and stop sensitivity")
@@ -1200,6 +1238,7 @@ with tab_trades:
             float(cost),
             int(lag),
             float(capital),
+            rebalance_weeks,
         )
         for key, label in [
             ("cost", "Cost (bps/side)"),
@@ -1228,12 +1267,13 @@ with tab_trades:
 with tab_method:
     st.subheader("The rule")
     st.write(
-        "At each month-end, compute MTUM's drawdown from its trailing high. If the strategy is "
+        "At each scheduled check, compare MTUM's close with the highest of its recent completed "
+        "month-end closes. If the strategy is "
         "risk-on and the drawdown is at or below the stop, switch to risk-off. If it is risk-off "
         "and the drawdown recovers to the re-risk threshold or better, switch back to risk-on. "
         "Otherwise hold the current state. The default is 70% MTUM / 30% USMV when risk-on, "
         "30% MTUM / 70% USMV when risk-off, a 10% stop and a 5% recovery. The hysteresis means a "
-        "drawdown between -10% and -5% holds the prior state rather than switching every month."
+        "drawdown between -10% and -5% holds the prior state."
     )
     st.markdown(
         "**Why the stop is on the factor's own price:** it does not forecast a macro regime. It "
@@ -1242,9 +1282,11 @@ with tab_method:
         "at the start of a fast crash and can whipsaw at a V-shaped bottom."
     )
     st.markdown(
-        "**Execution:** the signal uses the month-end adjusted close; the order executes at the "
-        f"close of the t+{BASELINE['lag']} U.S. trading session. No future price or signal is used. "
-        "The static comparator holds the same risk-on weights every month and pays the same costs."
+        "**Execution.** The baseline checks at calendar month-end. Intervals in weeks use the last "
+        "trading close of each scheduled Friday-ending week and the month-end high known by that date. "
+        "The weekly cadence is anchored to the first Friday on or after the stated sample start. "
+        f"The baseline executes at the close of the t+{BASELINE['lag']} U.S. trading session after the signal. "
+        "The static comparator uses the selected schedule and pays the same costs."
     )
     st.markdown(
         f"""

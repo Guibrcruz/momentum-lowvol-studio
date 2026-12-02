@@ -23,6 +23,7 @@ from backtest_engine import (
     performance_metrics,
     rolling_outcomes,
     run_monthly_etf_backtest,
+    run_scheduled_etf_backtest,
 )
 from factor_model import ff5_momentum_regression
 
@@ -78,18 +79,36 @@ def monthly_closes(close: pd.DataFrame) -> pd.DataFrame:
     return monthly
 
 
+def weekly_signal_closes(close: pd.Series, weeks: int) -> pd.Series:
+    """Sample completed Friday weeks on a fixed cadence, using actual trading dates."""
+    if isinstance(weeks, bool) or not isinstance(weeks, (int, np.integer)) or not 1 <= weeks <= 12:
+        raise ValueError("Rebalance frequency must be a whole number from 1 to 12 weeks.")
+    if close.empty:
+        return close
+
+    weekly = close.resample("W-FRI").last()
+    anchor = pd.offsets.Week(weekday=4).rollforward(pd.Timestamp(FACTOR_START))
+    elapsed_weeks = (weekly.index - anchor).days // 7
+    eligible = (weekly.index <= close.index[-1]) & (elapsed_weeks % weeks == 0)
+    signals = weekly.loc[eligible].dropna()
+    last_sessions = close.dropna().index.to_series().resample("W-FRI").last()
+    return signals.set_axis(pd.DatetimeIndex(last_sessions.reindex(signals.index), name=close.index.name))
+
+
 def drawdown_states(
     monthly_close: pd.Series,
     *,
     lookback_months: int = 6,
     drawdown_stop: float = 0.10,
     recovery: float = 0.05,
+    signal_close: pd.Series | None = None,
 ) -> tuple[pd.Series, pd.Series]:
     """Return the risk-on/off state and the drawdown from the trailing high.
 
     State 1 is risk-on (the normal momentum weight); state 0 is risk-off.
     The state changes only when the drawdown crosses the stop or the recovery
     threshold, so a value between the two holds the previous state.
+    Weekly signals use only month-end highs available by the signal date.
     """
     if lookback_months < 1:
         raise ValueError("The high lookback must be at least one month.")
@@ -99,17 +118,24 @@ def drawdown_states(
         raise ValueError("The recovery threshold must be positive and below the stop.")
 
     high = monthly_close.rolling(int(lookback_months)).max()
-    drawdown = monthly_close / high - 1.0
+    if signal_close is None:
+        signal_close = monthly_close
+    else:
+        high = high.reindex(signal_close.index, method="ffill")
+    drawdown = (signal_close / high - 1.0).clip(upper=0.0)
 
     states = []
     current = 1
+    # Treat a close exactly at a threshold as a crossing despite roundoff.
+    stop_level = -drawdown_stop + 1e-12
+    recovery_level = -recovery - 1e-12
     for value in drawdown:
         if pd.isna(value):
             states.append(np.nan)
             continue
-        if current == 1 and value <= -drawdown_stop:
+        if current == 1 and value <= stop_level:
             current = 0
-        elif current == 0 and value >= -recovery:
+        elif current == 0 and value >= recovery_level:
             current = 1
         states.append(current)
 
@@ -124,8 +150,9 @@ def factor_targets(
     lookback_months: int = FACTOR_BASELINE["lookback_months"],
     drawdown_stop: float = FACTOR_BASELINE["drawdown_stop"],
     recovery: float = FACTOR_BASELINE["recovery"],
+    signal_close: pd.Series | None = None,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    """Build the monthly targets from the momentum drawdown state."""
+    """Build the scheduled targets from the momentum drawdown state."""
     if not 0 < mtum_weight < 1:
         raise ValueError("The momentum weight must be between 0% and 100%.")
 
@@ -134,6 +161,7 @@ def factor_targets(
         lookback_months=lookback_months,
         drawdown_stop=drawdown_stop,
         recovery=recovery,
+        signal_close=signal_close,
     )
     weight = pd.Series(
         np.where(state == 1, mtum_weight, 1.0 - mtum_weight),
@@ -160,15 +188,19 @@ def run_factor_scenario(
     cost_bps: float = FACTOR_BASELINE["cost_bps"],
     lag: int = FACTOR_BASELINE["lag"],
     initial_cash: float = 100_000.0,
+    rebalance_weeks: int | None = None,
 ) -> dict:
-    """Run the drawdown-stop pair and the static same-weight comparator."""
+    """Run both portfolios on the selected schedule, defaulting to month-end."""
+    close = close.loc[:FACTOR_END]
     monthly = monthly_closes(close)
+    signals = None if rebalance_weeks is None else weekly_signal_closes(close[MOMENTUM], rebalance_weeks)
     state, drawdown, targets = factor_targets(
         monthly,
         mtum_weight=mtum_weight,
         lookback_months=lookback_months,
         drawdown_stop=drawdown_stop,
         recovery=recovery,
+        signal_close=signals,
     )
 
     base = pd.Timestamp(FACTOR_START) - pd.Timedelta(days=1)
@@ -181,23 +213,16 @@ def run_factor_scenario(
         index=targets.index,
     )
 
-    strategy = run_monthly_etf_backtest(
-        prices, targets, lag=lag, cost_bps=cost_bps, initial_cash=initial_cash
-    )
-    static = run_monthly_etf_backtest(
-        prices, static_targets, lag=lag, cost_bps=cost_bps, initial_cash=initial_cash
-    )
+    backtest = run_monthly_etf_backtest if rebalance_weeks is None else run_scheduled_etf_backtest
+    strategy = backtest(prices, targets, lag=lag, cost_bps=cost_bps, initial_cash=initial_cash)
+    static = backtest(prices, static_targets, lag=lag, cost_bps=cost_bps, initial_cash=initial_cash)
     gross_strategy = (
-        run_monthly_etf_backtest(
-            prices, targets, lag=lag, cost_bps=0, initial_cash=initial_cash
-        )
+        backtest(prices, targets, lag=lag, cost_bps=0, initial_cash=initial_cash)
         if cost_bps
         else strategy
     )
     gross_static = (
-        run_monthly_etf_backtest(
-            prices, static_targets, lag=lag, cost_bps=0, initial_cash=initial_cash
-        )
+        backtest(prices, static_targets, lag=lag, cost_bps=0, initial_cash=initial_cash)
         if cost_bps
         else static
     )

@@ -609,10 +609,10 @@
     };
     const notes = {
       growth: "All series start at $1. Strategy returns are net of trading costs.",
-      price: ($("showAllTrades").checked ? "All monthly rebalance trades" : "Regime-change trades") +
+      price: ($("showAllTrades").checked ? "All scheduled rebalance trades" : "Regime-change trades") +
         " · Adjusted OHLC · Full log in Trades & costs",
       weights: "Daily weights after each rebalance · MTUM vs USMV",
-      signal: "MTUM month-end close vs its trailing high · dashed lines = stop and re-risk",
+      signal: "MTUM close at each signal vs its trailing month-end high · dashed lines = stop and re-risk",
       drawdown: "Negative values are declines from the previous peak",
       rolling: "Returns cover overlapping 504-trading-day windows",
     };
