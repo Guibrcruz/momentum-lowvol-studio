@@ -644,6 +644,15 @@
   /* ------------------------------------------------------------------ */
   /* controls / boot                                                     */
   /* ------------------------------------------------------------------ */
+  function sendCurveSelection() {
+    window.parent.postMessage({
+      isStreamlitMessage: true,
+      type: "streamlit:setComponentValue",
+      dataType: "json",
+      value: Object.keys(GROWTH_LABELS).filter((key) => state.growthVisibility[key]),
+    }, "*");
+  }
+
   function bind() {
     $("chart").addEventListener("dblclick", (event) => {
       if (event.target.closest("a")) return;
@@ -672,6 +681,7 @@
         state.growthVisibility[key] = input.checked;
         state.growthSeries[key]?.series.applyOptions({ visible: input.checked });
         setGrowthLegend();
+        sendCurveSelection();
       });
       const option = document.createElement("label");
       option.append(input, label);
@@ -693,6 +703,7 @@
       state.growthVisibility.strategy = visible;
       state.strategySeries.applyOptions({ visible });
       strategyToggle.textContent = visible ? "Hide strategy" : "Show strategy";
+      sendCurveSelection();
     });
     const viewButtons = document.querySelectorAll("#viewbar button");
     viewButtons.forEach((button) => {
@@ -731,7 +742,14 @@
     });
   }
 
-  function applyPayload(payload) {
+  function applyPayload(payload, selectedCurves) {
+    // Reruns can arrive after another toggle, so only restore selection on mount.
+    if (!state.payload && Array.isArray(selectedCurves)) {
+      for (const key of Object.keys(GROWTH_LABELS)) {
+        state.growthVisibility[key] = selectedCurves.includes(key);
+      }
+    }
+    if (state.chart && JSON.stringify(payload) === JSON.stringify(state.payload)) return;
     if (state.payload?.priceOptionsRevision !== payload.priceOptionsRevision) {
       $("priceOptionsForm").reset();
       $("priceOptions").open = false;
@@ -743,8 +761,8 @@
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (!data || data.type !== "streamlit:render") return;
-    const payload = data.args && data.args.payload;
-    if (payload) applyPayload(payload);
+    const { payload, selectedCurves } = data.args || {};
+    if (payload) applyPayload(payload, selectedCurves);
   });
 
   function boot() {
