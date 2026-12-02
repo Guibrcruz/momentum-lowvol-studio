@@ -15,9 +15,18 @@
   };
   const STRATEGY_LINE_WIDTH = 2;
   const BUY_HOLD_COLORS = { MTUM: COLORS.mtum, USMV: COLORS.usmv };
+  const GROWTH_LABELS = {
+    strategy: "Strategy",
+    static: "Static mix",
+    spy: "SPY",
+    mtum: "MTUM",
+    usmv: "USMV",
+  };
   const state = {
     payload: null, view: "growth", range: "max", log: true, chart: null, ro: null, presets: {},
-    strategySeries: null, strategyVisible: true, buyHoldSeries: [], buyHoldVisible: false,
+    growthSeries: {},
+    growthVisibility: { strategy: true, static: true, spy: true, mtum: false, usmv: false },
+    strategySeries: null, buyHoldSeries: [], buyHoldVisible: false,
   };
 
   function fmtPct(v, digits) {
@@ -252,13 +261,13 @@
   /* ------------------------------------------------------------------ */
   /* views                                                               */
   /* ------------------------------------------------------------------ */
-  function renderBuyHold(chart, data, format, summaryLabel, priceFormat) {
+  function renderBuyHold(chart, data, summaryLabel) {
     if (!data) return;
     const holdings = Object.entries(BUY_HOLD_COLORS).map(([ticker, color]) => {
       const series = chart.addLineSeries({
         color, lineWidth: 1, visible: state.buyHoldVisible,
         priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
-        ...(priceFormat && { priceFormat }),
+        priceFormat: pctFormat(),
       });
       series.setData(data[ticker].points);
       return { ticker, color, series };
@@ -269,49 +278,71 @@
       const hovering = Boolean(param && param.time);
       const labels = holdings.map(({ ticker, color, series }) => {
         const value = hovering ? param.seriesData.get(series)?.value : data[ticker].summary;
-        return "<span style='color:" + color + "'>" + ticker + "</span> <b>" + format(value) + "</b>";
+        return "<span style='color:" + color + "'>" + ticker + "</span> <b>" + fmtPct(value) + "</b>";
       });
-      $("buyHoldLegend").innerHTML = (hovering || !summaryLabel ? "" : summaryLabel + " · ") + labels.join(" · ");
+      $("buyHoldLegend").innerHTML = (hovering ? "" : summaryLabel + " · ") + labels.join(" · ");
     }
     chart.subscribeCrosshairMove(updateLegend);
     updateLegend();
   }
 
   function renderGrowth(chart) {
-    const p = state.payload;
-    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "SPY" });
-    renderBuyHold(chart, p.growth.buyHold, fmtX, "");
-    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: STRATEGY_LINE_WIDTH, visible: state.strategyVisible, priceLineVisible: false, lastValueVisible: true, title: "Strategy" });
+    const { growth } = state.payload;
     // Draw the static mix over the strategy, with gaps that reveal the teal line.
-    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed, priceLineVisible: false, lastValueVisible: false, title: "" });
-    state.strategySeries = s;
-    s.setData(p.growth.strategy);
-    f.setData(p.growth.static);
-    b.setData(p.growth.spy);
-    addBaseline(chart, s, 1.0, "1.0x");
+    const curves = {
+      spy: { points: growth.spy, summary: growth.final.spy },
+      mtum: growth.buyHold?.MTUM,
+      usmv: growth.buyHold?.USMV,
+      strategy: { points: growth.strategy, summary: growth.final.strategy },
+      static: { points: growth.static, summary: growth.final.static },
+    };
+    for (const [key, curve] of Object.entries(curves)) {
+      if (!curve?.points?.length) continue;
+      const axisValue = key === "strategy" || key === "spy";
+      const series = chart.addLineSeries({
+        color: COLORS[key],
+        lineWidth: key === "strategy" ? STRATEGY_LINE_WIDTH : 1,
+        lineStyle: key === "static" ? LightweightCharts.LineStyle.LargeDashed : LightweightCharts.LineStyle.Solid,
+        visible: state.growthVisibility[key],
+        priceLineVisible: false,
+        lastValueVisible: axisValue,
+        crosshairMarkerVisible: key !== "mtum" && key !== "usmv",
+        title: axisValue ? GROWTH_LABELS[key] : "",
+      });
+      series.setData(curve.points);
+      state.growthSeries[key] = { series, summary: curve.summary };
+    }
+    for (const input of $("growthOptions").querySelectorAll("input")) {
+      input.disabled = !state.growthSeries[input.value];
+      input.checked = !input.disabled && state.growthVisibility[input.value];
+    }
+    const strategy = state.growthSeries.strategy?.series;
+    const spy = state.growthSeries.spy?.series;
+    if (strategy) addBaseline(chart, strategy, 1.0, "1.0x");
     chart.priceScale("right").applyOptions({
       mode: state.log ? LightweightCharts.PriceScaleMode.Logarithmic : LightweightCharts.PriceScaleMode.Normal,
     });
     chart.applyOptions({ localization: { priceFormatter: (v) => v.toFixed(2) + "x" } });
-    trackAxisValues(chart, [s, b]);
-    chart.subscribeCrosshairMove((param) => {
-      if (!param.time) { setGrowthLegend(); return; }
-      const sv = param.seriesData.get(s), fv = param.seriesData.get(f), bv = param.seriesData.get(b);
-      $("legend").innerHTML =
-        "<span style='color:" + COLORS.strategy + "'>Strategy</span> <b>" + fmtX(sv && sv.value) + "</b>" +
-        " · <span style='color:" + COLORS.static + "'>Static mix</span> <b>" + fmtX(fv && fv.value) + "</b>" +
-        " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtX(bv && bv.value) + "</b>" +
-        " · <span class='muted'>" + fmtDate(param.time) + "</span>";
-    });
+    trackAxisValues(chart, [strategy, spy].filter(Boolean));
+    chart.subscribeCrosshairMove(setGrowthLegend);
     setGrowthLegend();
   }
 
-  function setGrowthLegend() {
-    const f = state.payload.growth.final;
-    $("legend").innerHTML =
-      "<span style='color:" + COLORS.strategy + "'>Strategy</span> <b>" + fmtX(f.strategy) + "</b>" +
-      " · <span style='color:" + COLORS.static + "'>Static mix</span> <b>" + fmtX(f.static) + "</b>" +
-      " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtX(f.spy) + "</b>";
+  function setGrowthLegend(param) {
+    const legend = $("legend");
+    const labels = [];
+    for (const [key, label] of Object.entries(GROWTH_LABELS)) {
+      const curve = state.growthSeries[key];
+      if (!curve || !state.growthVisibility[key]) continue;
+      const value = param?.time ? param.seriesData.get(curve.series)?.value : curve.summary;
+      labels.push("<span style='color:" + COLORS[key] + "'>" + label + "</span> <b>" + fmtX(value) + "</b>");
+    }
+    if (!labels.length) {
+      legend.textContent = "Select an equity curve to display.";
+      return;
+    }
+    if (param?.time) labels.push("<span class='muted'>" + fmtDate(param.time) + "</span>");
+    legend.innerHTML = labels.join(" · ");
   }
 
   function renderPrice(chart) {
@@ -476,7 +507,7 @@
   function renderDrawdown(chart) {
     const p = state.payload;
     const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "SPY", priceFormat: pctFormat() });
-    renderBuyHold(chart, p.drawdown.buyHold, fmtPct, "Max drawdown", pctFormat());
+    renderBuyHold(chart, p.drawdown.buyHold, "Max drawdown");
     const s = chart.addBaselineSeries({
       baseValue: { type: "price", price: 0 },
       topLineColor: COLORS.strategy,
@@ -486,7 +517,7 @@
       bottomFillColor1: "rgba(0,114,105,.04)",
       bottomFillColor2: "rgba(0,114,105,.12)",
       lineWidth: STRATEGY_LINE_WIDTH,
-      visible: state.strategyVisible,
+      visible: state.growthVisibility.strategy,
       priceLineVisible: false,
       lastValueVisible: true,
       title: "Strategy",
@@ -530,8 +561,8 @@
       return;
     }
     const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "SPY", priceFormat: pctFormat() });
-    renderBuyHold(chart, p.rolling.buyHold, fmtPct, "Median", pctFormat());
-    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: STRATEGY_LINE_WIDTH, visible: state.strategyVisible, priceLineVisible: false, lastValueVisible: true, title: "Strategy", priceFormat: pctFormat() });
+    renderBuyHold(chart, p.rolling.buyHold, "Median");
+    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: STRATEGY_LINE_WIDTH, visible: state.growthVisibility.strategy, priceLineVisible: false, lastValueVisible: true, title: "Strategy", priceFormat: pctFormat() });
     const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed, priceLineVisible: false, lastValueVisible: false, title: "Static mix", priceFormat: pctFormat() });
     state.strategySeries = s;
     s.setData(p.rolling.strategy);
@@ -588,10 +619,12 @@
     $("chartTitle").textContent = titles[view] || "";
     $("chartNote").textContent = notes[view] || "";
     $("logBtn").hidden = view !== "growth";
+    $("growthOptions").hidden = view !== "growth";
     const priceOptions = $("priceOptions");
     priceOptions.hidden = view !== "price";
     if (priceOptions.hidden) priceOptions.open = false;
 
+    state.growthSeries = {};
     state.strategySeries = null;
     state.buyHoldSeries = [];
     if (view === "growth") renderGrowth(chart);
@@ -601,6 +634,7 @@
     else if (view === "drawdown") renderDrawdown(chart);
     else renderRolling(chart);
     $("strategyToggle").hidden = !state.strategySeries;
+    $("strategyToggle").textContent = state.growthVisibility.strategy ? "Hide strategy" : "Show strategy";
     $("buyHoldToggle").hidden = !state.buyHoldSeries.length;
     $("buyHoldLegend").hidden = !state.buyHoldSeries.length || !state.buyHoldVisible;
 
@@ -628,6 +662,21 @@
         priceOptions.querySelector("summary").focus();
       }
     });
+    const growthOptions = $("growthOptions");
+    for (const [key, label] of Object.entries(GROWTH_LABELS)) {
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = key;
+      input.style.accentColor = COLORS[key];
+      input.addEventListener("change", () => {
+        state.growthVisibility[key] = input.checked;
+        state.growthSeries[key]?.series.applyOptions({ visible: input.checked });
+        setGrowthLegend();
+      });
+      const option = document.createElement("label");
+      option.append(input, label);
+      growthOptions.append(option);
+    }
     const buyHoldToggle = $("buyHoldToggle");
     buyHoldToggle.addEventListener("click", () => {
       state.buyHoldVisible = !state.buyHoldVisible;
@@ -640,9 +689,10 @@
     const strategyToggle = $("strategyToggle");
     strategyToggle.addEventListener("click", () => {
       if (!state.strategySeries) return;
-      state.strategyVisible = !state.strategyVisible;
-      state.strategySeries.applyOptions({ visible: state.strategyVisible });
-      strategyToggle.textContent = state.strategyVisible ? "Hide strategy" : "Show strategy";
+      const visible = !state.growthVisibility.strategy;
+      state.growthVisibility.strategy = visible;
+      state.strategySeries.applyOptions({ visible });
+      strategyToggle.textContent = visible ? "Hide strategy" : "Show strategy";
     });
     const viewButtons = document.querySelectorAll("#viewbar button");
     viewButtons.forEach((button) => {

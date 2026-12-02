@@ -761,7 +761,7 @@ with st.container(key="overview"):
 factor_chart(payload=payload, key="factor_chart")
 
 st.caption(
-    "**Buy & hold** compares holding MTUM or USMV over the same dates, "
+    "MTUM and USMV are buy-and-hold comparisons over the same dates, "
     "using dividend-adjusted prices before trading costs."
 )
 if result["targets"].index[0] > equity.index[0]:

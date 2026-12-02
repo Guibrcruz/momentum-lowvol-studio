@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MTUM-USMV Factor Diversification chart</title>
-<link rel="stylesheet" href="styles.css?v=11">
+<link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body>
 <div id="app">
@@ -46,6 +46,9 @@
       <button class="top-btn" type="button" id="strategyToggle" hidden>Hide strategy</button>
     </div>
   </div>
+  <div id="growthOptions" class="growth-options" role="group" aria-labelledby="growthOptionsLabel" hidden>
+    <span id="growthOptionsLabel" class="growth-options-label">Equity curves</span>
+  </div>
   <div class="chart-legends">
     <div class="legend" id="legend">Loading…</div>
     <div class="legend" id="buyHoldLegend" hidden></div>
@@ -59,6 +62,6 @@
 </div>
 
 <script src="lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
