@@ -31,9 +31,9 @@ against its trailing **6-month high**:
 - between −10% and −5%, hold the previous state (deliberate hysteresis).
 
 The signal is evaluated on the month-end adjusted close. Orders execute at the
-close of the next U.S. trading session. Costs are **5 bps per side** on traded
-notional. The static 70/30 mix is the main comparator and pays the same costs;
-SPY is the market benchmark.
+close of the second U.S. trading session after the signal (t+2). Costs are
+**5 bps per side** on traded notional. The static 70/30 mix is the main
+comparator and pays the same costs. SPY is the market benchmark.
 
 This is **AQR-inspired** in the sense of pairing momentum with a defensive
 low-volatility sleeve. It is **not** an AQR style-premia fund and it is **not
