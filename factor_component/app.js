@@ -111,7 +111,7 @@
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal,
         vertLine: { color: muted, width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: ink },
-        horzLine: { color: muted, width: 1, style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: ink },
+        horzLine: { color: muted, width: 1, style: LightweightCharts.LineStyle.Dashed, labelVisible: false },
       },
       rightPriceScale: { borderColor: border, scaleMargins: { top: 0.12, bottom: 0.09 } },
       timeScale: {
@@ -211,6 +211,44 @@
     });
   }
 
+  function trackAxisValues(chart, seriesList) {
+    const labels = seriesList.map((series) => {
+      const options = series.options();
+      const label = series.createPriceLine({
+        price: 0, title: options.title, lineVisible: false, axisLabelVisible: false,
+      });
+      return { series, options, label };
+    });
+    let previousBar = null;
+    chart.subscribeCrosshairMove((param) => {
+      const bar = param.time == null ? null : param.logical ?? null;
+      if (bar === previousBar) return;
+      const hovering = bar !== null;
+      const changedMode = hovering !== (previousBar !== null);
+      previousBar = bar;
+
+      for (const { series, options, label } of labels) {
+        if (changedMode) {
+          series.applyOptions({
+            title: hovering ? "" : options.title,
+            lastValueVisible: !hovering && options.lastValueVisible,
+            priceLineVisible: !hovering && options.priceLineVisible,
+          });
+        }
+        const point = hovering ? param.seriesData.get(series) : undefined;
+        const value = point?.close ?? point?.value;
+        if (!Number.isFinite(value)) {
+          label.applyOptions({ axisLabelVisible: false });
+          continue;
+        }
+        const color = point.close == null
+          ? point.color ?? options.color ?? options.bottomLineColor
+          : point.close >= point.open ? options.upColor : options.downColor;
+        label.applyOptions({ price: value, color, axisLabelVisible: true });
+      }
+    });
+  }
+
   /* ------------------------------------------------------------------ */
   /* views                                                               */
   /* ------------------------------------------------------------------ */
@@ -255,6 +293,7 @@
       mode: state.log ? LightweightCharts.PriceScaleMode.Logarithmic : LightweightCharts.PriceScaleMode.Normal,
     });
     chart.applyOptions({ localization: { priceFormatter: (v) => v.toFixed(2) + "x" } });
+    trackAxisValues(chart, [s, b]);
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) { setGrowthLegend(); return; }
       const sv = param.seriesData.get(s), fv = param.seriesData.get(f), bv = param.seriesData.get(b);
@@ -305,6 +344,7 @@
     const tradeByDate = {};
     for (const t of trades) tradeByDate[t.execDate] = t;
     chart.applyOptions({ localization: { priceFormatter: (v) => v.toFixed(2) } });
+    trackAxisValues(chart, [candles]);
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) { setPriceLegend(ticker, prices.candles, trades); return; }
       const c = param.seriesData.get(candles);
@@ -358,6 +398,7 @@
     m.setData(p.weights.mtum);
     u.setData(p.weights.usmv);
     chart.applyOptions({ localization: { priceFormatter: (v) => (v * 100).toFixed(0) + "%" } });
+    trackAxisValues(chart, [m, u]);
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) { setWeightsLegend(); return; }
       const mv = param.seriesData.get(m), uv = param.seriesData.get(u);
@@ -413,6 +454,7 @@
     }));
     s.setMarkers(markers);
     chart.applyOptions({ localization: { priceFormatter: (v) => (v * 100).toFixed(0) + "%" } });
+    trackAxisValues(chart, [s]);
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) { setSignalLegend(); return; }
       const v = param.seriesData.get(s);
@@ -456,6 +498,7 @@
     f.setData(p.drawdown.static);
     b.setData(p.drawdown.spy);
     chart.applyOptions({ localization: { priceFormatter: (v) => (v * 100).toFixed(0) + "%" } });
+    trackAxisValues(chart, [s, b]);
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) { setDrawdownLegend(); return; }
       const sv = param.seriesData.get(s), fv = param.seriesData.get(f), bv = param.seriesData.get(b);
@@ -496,6 +539,7 @@
     b.setData(p.rolling.spy);
     addBaseline(chart, s, 0, "0%");
     chart.applyOptions({ localization: { priceFormatter: (v) => (v * 100).toFixed(0) + "%" } });
+    trackAxisValues(chart, [s, b]);
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) { setRollingLegend(); return; }
       const sv = param.seriesData.get(s), fv = param.seriesData.get(f), bv = param.seriesData.get(b);

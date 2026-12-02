@@ -35,7 +35,8 @@ def discount_yield_to_daily_return(
     """
     discount = discount_yield_percent.astype(float) / 100.0
     price_fraction = 1.0 - discount * bill_days / 360.0
-    if (price_fraction <= 0).any() or (discount < 0).any():
+    # A negative secondary-market yield implies a price above par.
+    if (price_fraction <= 0).any():
         raise ValueError("Treasury bill discount yields must imply a positive price.")
     investment_yield = (1.0 / price_fraction - 1.0) * (365.0 / bill_days)
     if (investment_yield <= -1.0).any():
