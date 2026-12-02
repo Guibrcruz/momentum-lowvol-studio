@@ -1,4 +1,4 @@
-"""Momentum x Low Vol — Group CD's 2270 candidate strategy dashboard.
+"""MTUM-USMV Factor Diversification — Group CD's 2270 candidate dashboard.
 
 The drawdown-stop rule and backtest live in ``momentum_lowvol.py``. This page
 only builds the visual payload, KPI cards, tables and controls. The default
@@ -24,11 +24,12 @@ BASELINE = {
     "capital": 100_000,
 }
 TICKERS = ["MTUM", "USMV"]
+APP_NAME = "MTUM-USMV Factor Diversification"
 GROUP_NAME = "Group CD"
 DATA_VERSION = ml.FACTOR_LAST_CLOSE
 
 st.set_page_config(
-    page_title=f"Momentum × Low Vol | {GROUP_NAME} | V3",
+    page_title=APP_NAME,
     layout="wide",
     initial_sidebar_state="auto",
 )
@@ -483,7 +484,7 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
     return {
         "meta": {
             "group": GROUP_NAME,
-            "strategy": "Momentum × Low Vol",
+            "strategy": APP_NAME,
             "sample": f"{sample_start.date()} to {sample_end.date()}",
             "sampleShort": f"{sample_start.year}–{sample_end.year}",
             "source": "Yahoo Finance",
@@ -705,7 +706,7 @@ st.markdown(
     f"""
     <div class="dashboard-header">
       <div class="dashboard-title">
-        <h1>Momentum × Low Vol</h1>
+        <h1>{APP_NAME}</h1>
         <p>{GROUP_NAME} · MTUM and USMV · {pd.Timestamp(ml.FACTOR_START):%b %Y}–{last_close:%b %Y}</p>
       </div>
       <div class="scenario-summary">
@@ -1271,6 +1272,6 @@ with tab_method:
     )
 
 st.caption(
-    f"{GROUP_NAME} · Momentum × Low Vol · Data: Yahoo Finance · "
+    f"{GROUP_NAME} · {APP_NAME} · Data: Yahoo Finance · "
     "Charting: TradingView Lightweight Charts · Historical simulation, not investment advice."
 )
