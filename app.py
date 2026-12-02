@@ -20,7 +20,7 @@ BASELINE = {
     "rerisk": 5,
     "lookback": 6,
     "cost": 5.0,
-    "lag": 1,
+    "lag": 2,
     "capital": 100_000,
     "candle": "MTUM",
     "show_all_legs": False,
@@ -301,8 +301,8 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
 
     buy_hold = {"growth": {}, "drawdown": {}, "rolling": {}}
     for ticker in TICKERS:
-        close = prices["close"][ticker].reindex(strategy.index)
-        growth = close / close.iloc[0]
+        close = prices["close"][ticker].reindex(strategy.index).ffill()
+        growth = close / close.dropna().iloc[0]
         drawdown = growth / growth.cummax() - 1.0
         outcome = ml.rolling_outcomes(strategy, close)["benchmark"]
         for view, series, summary in (
@@ -694,12 +694,18 @@ if result["targets"].index[0] > equity.index[0]:
 # --------------------------------------------------------------------------- #
 m = equity
 pm = result["static"]["equity"]["Equity"]
+mtum_px = prices_data["close"]["MTUM"].reindex(m.index).ffill()
+usmv_px = prices_data["close"]["USMV"].reindex(m.index).ffill()
 metrics = ml.performance_metrics(m, result["spy"], result["rf_daily"])
 static_metrics = ml.performance_metrics(pm, result["spy"], result["rf_daily"])
+mtum_metrics = ml.performance_metrics(mtum_px, result["spy"], result["rf_daily"])
+usmv_metrics = ml.performance_metrics(usmv_px, result["spy"], result["rf_daily"])
 with np.errstate(invalid="ignore", divide="ignore"):
     spy_metrics = ml.performance_metrics(result["spy"], result["spy"], result["rf_daily"])
 rolling = ml.rolling_outcomes(m, result["spy"])["summary"]
 rolling_static = ml.rolling_outcomes(pm, result["spy"])["summary"]
+rolling_mtum = ml.rolling_outcomes(mtum_px, result["spy"])["summary"]
+rolling_usmv = ml.rolling_outcomes(usmv_px, result["spy"])["summary"]
 tr = payload["tradeSummary"]
 
 # Alpha is the FF5 + momentum intercept. The Ken French files lag the price
@@ -717,6 +723,8 @@ if factors is not None:
         factor_stats = {
             "strategy": fm.ff5_momentum_regression(m.pct_change(), factors),
             "static": fm.ff5_momentum_regression(pm.pct_change(), factors),
+            "mtum": fm.ff5_momentum_regression(mtum_px.pct_change(), factors),
+            "usmv": fm.ff5_momentum_regression(usmv_px.pct_change(), factors),
         }
     except Exception as exc:
         factors = None
@@ -815,12 +823,22 @@ with tab_perf:
             f"{factor_stats['static']['alpha']:.2%} "
             f"(t {factor_stats['static']['alpha_t']:.2f})"
         )
+        mtum_alpha_text = (
+            f"{factor_stats['mtum']['alpha']:.2%} "
+            f"(t {factor_stats['mtum']['alpha_t']:.2f})"
+        )
+        usmv_alpha_text = (
+            f"{factor_stats['usmv']['alpha']:.2%} "
+            f"(t {factor_stats['usmv']['alpha_t']:.2f})"
+        )
         alpha_row_label = "Alpha, FF5 + momentum (annualized)"
     else:
         strategy_alpha_text = f"{metrics['Alpha']:.2%} (t {metrics['AlphaT']:.2f})"
         static_alpha_text = (
             f"{static_metrics['Alpha']:.2%} (t {static_metrics['AlphaT']:.2f})"
         )
+        mtum_alpha_text = f"{mtum_metrics['Alpha']:.2%} (t {mtum_metrics['AlphaT']:.2f})"
+        usmv_alpha_text = f"{usmv_metrics['Alpha']:.2%} (t {usmv_metrics['AlphaT']:.2f})"
         alpha_row_label = "Alpha vs SPY (CAPM fallback)"
     perf = pd.DataFrame(
         {
@@ -860,6 +878,30 @@ with tab_perf:
                 f"{spy_metrics['MaxDrawdown']:.2%}",
                 format_metric(rolling.loc["Worst", "Benchmark"], ".2%"),
             ],
+            "MTUM": [
+                f"{mtum_metrics['CAGR']:.2%}",
+                f"{mtum_metrics['ArithmeticReturn']:.2%}",
+                f"{mtum_metrics['Volatility']:.2%}",
+                f"{mtum_metrics['Sharpe']:.2f}",
+                f"{mtum_metrics['Beta']:.2f}",
+                mtum_alpha_text,
+                f"{mtum_metrics['InformationRatio']:.2f}",
+                f"{mtum_metrics['TrackingError']:.2%}",
+                f"{mtum_metrics['MaxDrawdown']:.2%}",
+                format_metric(rolling_mtum.loc["Worst", "Strategy"], ".2%"),
+            ],
+            "USMV": [
+                f"{usmv_metrics['CAGR']:.2%}",
+                f"{usmv_metrics['ArithmeticReturn']:.2%}",
+                f"{usmv_metrics['Volatility']:.2%}",
+                f"{usmv_metrics['Sharpe']:.2f}",
+                f"{usmv_metrics['Beta']:.2f}",
+                usmv_alpha_text,
+                f"{usmv_metrics['InformationRatio']:.2f}",
+                f"{usmv_metrics['TrackingError']:.2%}",
+                f"{usmv_metrics['MaxDrawdown']:.2%}",
+                format_metric(rolling_usmv.loc["Worst", "Strategy"], ".2%"),
+            ],
         },
         index=[
             "CAGR, net",
@@ -875,6 +917,10 @@ with tab_perf:
         ],
     )
     st.dataframe(perf, width="stretch")
+    st.caption(
+        "Strategy and static mix are net of 5 bps per side; MTUM, USMV and SPY are "
+        "gross total returns."
+    )
 
     if factor_stats:
         st.subheader("Factor exposures")
