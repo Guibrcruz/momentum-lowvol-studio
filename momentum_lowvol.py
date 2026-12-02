@@ -48,8 +48,7 @@ FACTOR_BASELINE = {
 
 def download_factor_data() -> dict:
     """Adjusted OHLC for MTUM, USMV, SPY and the risk-free proxy."""
-    # FACTOR_END is the month-end label; cap the download at the documented
-    # last close so the dashboard matches the notebook and README.
+    # The sample ends at the documented close. FACTOR_END labels the month.
     end_exclusive = (pd.Timestamp(FACTOR_LAST_CLOSE) + pd.Timedelta(days=1)).date().isoformat()
     return download_prices(
         FACTOR_TICKERS,
@@ -163,6 +162,8 @@ def run_factor_scenario(
     base = pd.Timestamp(FACTOR_START) - pd.Timedelta(days=1)
     prices = close.loc[base:FACTOR_END]
     targets = targets.loc[base:FACTOR_END]
+    if targets.empty:
+        raise ValueError(f"Price history is too short for a {lookback_months}-month lookback.")
     static_targets = pd.DataFrame(
         [{MOMENTUM: mtum_weight, LOW_VOL: 1.0 - mtum_weight}] * len(targets),
         index=targets.index,
