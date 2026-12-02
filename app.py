@@ -918,8 +918,8 @@ with tab_perf:
     )
     st.dataframe(perf, width="stretch")
     st.caption(
-        "Strategy and static mix are net of 5 bps per side; MTUM, USMV and SPY are "
-        "gross total returns."
+        f"Strategy and static mix use {cost:g} bps per side. "
+        "MTUM, USMV and SPY show gross total returns."
     )
 
     if factor_stats:
