@@ -1,70 +1,48 @@
-# AI disclosure — Momentum × Low Vol
+# AI disclosure
 
-The 2270 brief permits generative AI for explanations, writing and coding, but
-the group must own the strategy and understand every calculation. This file
-records what was used here. Do not submit it unchanged without checking it
-against the group's actual process.
+This disclosure covers the Momentum × Low Vol notebook and its optional
+Streamlit app for the 2270 Financial Modeling group assignment.
 
 ## Tools and purposes
 
-| Tool | Used for |
+| Tool | Purpose |
 |---|---|
-| **DeepSeek V4.1 Flash via OpenCode** | Implemented the Momentum × Low Vol strategy module, Streamlit dashboard, chart component, factor model, tests and documentation; ran the local and deployed verification. |
-| **Codex (earlier work)** | Assisted with the generic monthly ETF backtest engine and the Treasury Yield Trend page. The engine was extracted into `backtest_engine.py` for this repository. |
-| **Yahoo Finance / `yfinance`** | Price and risk-free data. No AI-generated prices. |
-| **Ken French Data Library** | Fama-French five factors plus momentum. No AI-generated factor data. |
+| DeepSeek V4.1 Flash via OpenCode | Helped design and implement the strategy and develop the original Streamlit dashboard, chart component, factor model, tests, and documentation. |
+| OpenAI Codex | Assisted with the shared ETF backtest engine, Streamlit revisions, notebook cleanup and charts, and comparisons between the app and notebook. |
+| GitHub Copilot | Assisted with integrating dashboard changes into the main branch. |
+| Claude Opus 5.5 | Assisted with Figure 1 and Table A1, the prospectus growth chart and performance table reproduced in the notebook. |
 
-The AI did not:
+The group's prompts for the app covered reviewing the Methodology text,
+improving the layout of the Performance and Risk tables, and accounting for
+which strategies and benchmarks users select when displaying table columns.
+Historical inputs came from Yahoo Finance and the Ken French Data Library.
 
-- invent prices, returns, factor values or dates;
-- place trades or connect to a broker;
-- verify the strategy out of sample;
-- write the group's final interpretation or submission without review.
+## How the outputs were checked
 
-## Verification performed
+- The strategy and backtest test scripts checked the drawdown thresholds,
+  allocation weights, trade timing, transaction costs, and regression results.
+- Every notebook code cell ran in a fresh local Jupyter kernel using the live
+  Yahoo Finance and Ken French data feeds.
+- The notebook and app outputs were compared using the same sample dates and
+  baseline settings. The dashboard checks exercised baseline and custom
+  scenarios and checked the Performance and Risk tables with different
+  curve selections.
 
-- `python test_momentum_lowvol.py` — drawdown hysteresis, target weights, input
-  validation and the FF5 + momentum regression on synthetic data.
-- `python test_backtest_engine.py` — execution lag, transaction costs, weight
-  accounting and beta/alpha recovery on synthetic data.
-- Local Streamlit run — all six chart views, KPI cards, factor table, Performance
-  / Risk / Trades / Method tabs, a custom stop scenario and reset to baseline.
-- Independent regression check — the FF5 + momentum alpha was reproduced outside
-  the Streamlit page before being wired into the dashboard.
-- Deployed check — `https://momentum-lowvol-studio.streamlit.app` loads, the
-  baseline and a custom stop scenario recompute, and reset returns to baseline.
-- Live FXR Studio check — the older page still loads, the alpha updates with a
-  custom scenario and the Treasury page is unchanged.
+The group is responsible for understanding the code, justifying the strategy,
+and explaining the conclusions in the prospectus. The assignment asks groups
+to consult the instructors before using AI for strategy idea generation or
+complete solutions.
 
-These checks reduce coding errors; they do not make the strategy out of sample.
-
-## Group responsibilities
-
-1. **Read the code.** At minimum, review `momentum_lowvol.py` (signal and
-   targets), `backtest_engine.py` (execution and costs), `factor_model.py`
-   (alpha) and the KPI logic in `app.py`.
-2. **Confirm instructor permission.** The 2270 brief says not to submit an
-   AI-generated strategy idea without instructor permission. The group must
-   confirm this before adopting the strategy.
-3. **Recompute the numbers.** If this strategy goes into the 2270 notebook, every
-   number in the prospectus must come from that notebook, not from this README.
-4. **Choose the client and conventions.** The current brief's 20% drawdown limit
-   is not met by this strategy's −33.77% maximum drawdown. The group must resolve
-   that before writing the client sections.
-5. **Own the interpretation.** The alpha is zero; the case for the strategy is
-   factor exposure and risk management. The group should be able to explain why
-   that is still interesting, and why it is not alpha.
-
-## Suggested disclosure paragraph
+## Prospectus disclosure
 
 > We used DeepSeek V4.1 Flash via OpenCode to help design and implement the
-> Momentum × Low Vol strategy, dashboard and tests, and to draft supporting
-> documentation. We used Codex earlier for the generic monthly ETF backtest
-> engine. We reviewed the code, reran the calculations in the submitted
-> notebook, and verified the reported metrics. The strategy idea was developed
-> with AI assistance; we confirmed with the instructor that this use is
-> permitted. All investment interpretations and the final submission are our
-> own.
-
-Adapt the last two sentences to what actually happened. If the group did not
-confirm instructor permission, do not claim that it did.
+> strategy and build the original Streamlit app, tests, and documentation.
+> We used OpenAI Codex for the shared backtest engine, dashboard revisions,
+> and notebook cleanup. Our prompts for the dashboard covered reviewing the
+> Methodology text and improving how the Performance and Risk tables present
+> the selected strategies and benchmarks. GitHub Copilot assisted with
+> integrating dashboard changes, and Claude Opus 5.5 assisted with Figure 1
+> and Table A1. We checked the outputs with backtest and regression tests,
+> ran the notebook in a fresh local Jupyter kernel using the live data
+> sources, and compared its results with the app over the same dates and
+> settings. Our group is responsible for the strategy and its interpretation.
