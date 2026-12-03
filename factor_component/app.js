@@ -243,7 +243,8 @@
             priceLineVisible: !hovering && options.priceLineVisible,
           });
         }
-        const point = hovering && series.options().visible ? param.seriesData.get(series) : undefined;
+        // The chart hides labels with their series. Keep hidden values current for toggles.
+        const point = hovering ? param.seriesData.get(series) : undefined;
         const value = point?.close ?? point?.value;
         if (!Number.isFinite(value)) {
           label.applyOptions({ axisLabelVisible: false });
@@ -297,16 +298,15 @@
     };
     for (const [key, curve] of Object.entries(curves)) {
       if (!curve?.points?.length) continue;
-      const axisValue = key === "strategy" || key === "spy";
       const options = {
         color: COLORS[key],
         lineWidth: key === "strategy" ? STRATEGY_LINE_WIDTH : 1,
         lineStyle: key === "static" ? LightweightCharts.LineStyle.LargeDashed : LightweightCharts.LineStyle.Solid,
         visible: state.visibility[key],
         priceLineVisible: false,
-        lastValueVisible: axisValue,
+        lastValueVisible: true,
         crosshairMarkerVisible: key !== "mtum" && key !== "usmv",
-        title: axisValue ? SERIES_LABELS[key] : "",
+        title: SERIES_LABELS[key],
       };
       if (!growth) options.priceFormat = pctFormat();
 
@@ -329,7 +329,6 @@
       state.comparison[key] = { series, summary: curve.summary };
     }
     const strategy = state.comparison.strategy?.series;
-    const spy = state.comparison.spy?.series;
     if (growth) {
       if (strategy) addBaseline(strategy, 1, "1.0x");
       chart.priceScale("right").applyOptions({
@@ -338,7 +337,7 @@
     }
     if (view === "rolling" && strategy) addBaseline(strategy, 0, "0%");
     chart.applyOptions({ localization: { priceFormatter: growth ? fmtX : (v) => fmtPct(v, 0) } });
-    trackAxisValues(chart, [strategy, spy].filter(Boolean));
+    trackAxisValues(chart, Object.values(state.comparison).map(({ series }) => series));
     chart.subscribeCrosshairMove(setComparisonLegend);
     setComparisonLegend();
   }
