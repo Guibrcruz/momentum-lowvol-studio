@@ -17,8 +17,6 @@
   --accent-text: #874225;
   --accent-fill: #f1e2d9;
   --accent-border: #d9b8a8;
-  --green: #197653;
-  --red: #a83f37;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; color: var(--text); }
@@ -110,8 +108,6 @@ button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2
 }
 .legend { color: var(--muted); font-size: 13.75px; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .legend b { color: var(--text); font-weight: 500; }
-.legend .pos { color: var(--green); }
-.legend .neg { color: var(--red); }
 .legend .muted { color: var(--muted); }
 
 #chart { flex: 1; min-height: 0; margin: 0 7px; position: relative; }

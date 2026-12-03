@@ -663,13 +663,6 @@
         });
       }
     });
-    window.addEventListener("resize", () => {
-      if (state.chart) {
-        const el = $("chart");
-        state.chart.applyOptions({ width: el.clientWidth, height: el.clientHeight });
-        applyRange();
-      }
-    });
   }
 
   function applyPayload(payload, selectedCurves) {

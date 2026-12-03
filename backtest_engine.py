@@ -51,12 +51,8 @@ def download_prices(
     end: str = "2026-01-01",
     benchmark: str = DEFAULT_BENCHMARK,
     rf_ticker: str = DEFAULT_RF,
-) -> dict[str, pd.DataFrame | pd.DatetimeIndex | None]:
-    """Download adjusted OHLC data through Yahoo Finance.
-
-    Returns a dictionary with ``open``, ``close``, ``volume`` and ``calendar``.
-    The calendar is the benchmark's trading calendar.
-    """
+) -> dict[str, pd.DataFrame]:
+    """Download adjusted Yahoo Finance OHLC aligned to the benchmark calendar."""
     tickers = list(dict.fromkeys(list(tickers)))
     all_tickers = list(dict.fromkeys(tickers + [benchmark, rf_ticker]))
 
@@ -79,17 +75,11 @@ def download_prices(
             open_ = raw["Open"].copy()
             high = raw["High"].copy()
             low = raw["Low"].copy()
-            volume = raw["Volume"].copy() if "Volume" in first_level else None
         else:
             close = raw.xs("Close", axis=1, level=1).copy()
             open_ = raw.xs("Open", axis=1, level=1).copy()
             high = raw.xs("High", axis=1, level=1).copy()
             low = raw.xs("Low", axis=1, level=1).copy()
-            volume = (
-                raw.xs("Volume", axis=1, level=1).copy()
-                if "Volume" in raw.columns.get_level_values(1)
-                else None
-            )
     else:
         if "Close" not in raw.columns:
             raise ValueError("Could not find a Close column in the downloaded data.")
@@ -97,20 +87,15 @@ def download_prices(
         open_ = raw[["Open"]].copy()
         high = raw[["High"]].copy()
         low = raw[["Low"]].copy()
-        volume = raw[["Volume"]].copy() if "Volume" in raw.columns else None
         close.columns = [tickers[0]]
         open_.columns = [tickers[0]]
         high.columns = [tickers[0]]
         low.columns = [tickers[0]]
-        if volume is not None:
-            volume.columns = [tickers[0]]
 
     close = close.reindex(columns=all_tickers)
     open_ = open_.reindex(columns=all_tickers)
     high = high.reindex(columns=all_tickers)
     low = low.reindex(columns=all_tickers)
-    if volume is not None:
-        volume = volume.reindex(columns=all_tickers)
 
     if benchmark not in close.columns or close[benchmark].dropna().empty:
         raise ValueError(f"No usable data for benchmark {benchmark}.")
@@ -121,16 +106,12 @@ def download_prices(
     open_ = open_.reindex(calendar)
     high = high.reindex(calendar)
     low = low.reindex(calendar)
-    if volume is not None:
-        volume = volume.reindex(calendar)
 
     return {
         "open": open_,
         "high": high,
         "low": low,
         "close": close,
-        "volume": volume,
-        "calendar": calendar,
     }
 
 
@@ -225,12 +206,11 @@ def run_scheduled_etf_backtest(
             shares = allocation / price
             cash = 0.0
             marked_holdings = allocation
-        invested = marked_holdings.sum()
-        nav = cash + invested
+        nav = cash + marked_holdings.sum()
         weight_rows.append(marked_holdings / nav if nav > 0 else np.zeros(len(targets.columns)))
-        equity_rows.append((nav, cash, invested))
+        equity_rows.append(nav)
 
-    equity = pd.DataFrame(equity_rows, index=close.index, columns=["Equity", "Cash", "Invested"])
+    equity = pd.DataFrame(equity_rows, index=close.index, columns=["Equity"])
     trades = pd.DataFrame(trade_rows, columns=["SignalDate", "ExecDate", "Ticker", "Action", "Price", "Notional", "Fee"])
     daily_weights = pd.DataFrame(weight_rows, index=close.index, columns=targets.columns)
     return {"equity": equity, "trades": trades, "weights": daily_weights}
@@ -277,15 +257,9 @@ def performance_metrics(
     years = len(returns) / periods
 
     cagr = (equity.iloc[-1] / equity.iloc[0]) ** (1.0 / years) - 1.0
-    bench_cagr = (benchmark.iloc[-1] / benchmark.iloc[0]) ** (1.0 / years) - 1.0
     arithmetic = returns.mean() * periods
-    bench_arithmetic = bench_returns.mean() * periods
-
     vol = returns.std(ddof=1) * np.sqrt(periods)
-    bench_vol = bench_returns.std(ddof=1) * np.sqrt(periods)
-
     sharpe = excess.mean() / excess.std(ddof=1) * np.sqrt(periods)
-    bench_sharpe = bench_excess.mean() / bench_excess.std(ddof=1) * np.sqrt(periods)
 
     beta = np.cov(returns, bench_returns, ddof=1)[0, 1] / np.var(bench_returns, ddof=1)
     alpha_daily = excess.mean() - beta * bench_excess.mean()
@@ -313,13 +287,9 @@ def performance_metrics(
 
     return {
         "CAGR": float(cagr),
-        "BenchmarkCAGR": float(bench_cagr),
         "ArithmeticReturn": float(arithmetic),
-        "BenchmarkArithmeticReturn": float(bench_arithmetic),
         "Volatility": float(vol),
-        "BenchmarkVolatility": float(bench_vol),
         "Sharpe": float(sharpe),
-        "BenchmarkSharpe": float(bench_sharpe),
         "Beta": float(beta),
         "Alpha": float(alpha),
         "AlphaT": alpha_t,
@@ -328,7 +298,6 @@ def performance_metrics(
         "MaxDrawdown": max_drawdown,
         "MaxDrawdownPeak": peak,
         "MaxDrawdownTrough": trough,
-        "Years": float(years),
         "Observations": int(len(returns)),
     }
 
@@ -359,22 +328,3 @@ def rolling_outcomes(
         index=["Windows", "Worst", "Median", "Best", "% Positive"],
     )
     return {"summary": summary, "strategy": strat, "benchmark": bench}
-
-
-def calendar_year_returns(values: pd.DataFrame) -> pd.DataFrame:
-    """Return each year-end value against the last available close before that year.
-
-    The first observation year is omitted only when there is no prior close to
-    measure it from; later years include the first eligible calendar year.
-    """
-    if not isinstance(values.index, pd.DatetimeIndex):
-        raise TypeError("Calendar returns require a DatetimeIndex.")
-    if values.index.has_duplicates or not values.index.is_monotonic_increasing:
-        raise ValueError("Calendar-return dates must be unique and ascending.")
-    rows = {}
-    for year, observations in values.groupby(values.index.year):
-        prior = values.loc[values.index < observations.index[0]]
-        if prior.empty:
-            continue
-        rows[year] = observations.iloc[-1] / prior.iloc[-1] - 1.0
-    return pd.DataFrame.from_dict(rows, orient="index", columns=values.columns).rename_axis("Year")

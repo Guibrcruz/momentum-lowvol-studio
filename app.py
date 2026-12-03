@@ -10,9 +10,10 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-import momentum_lowvol as ml
-from chart_components import factor_chart
 import factor_model as fm
+import momentum_lowvol as ml
+from backtest_engine import performance_metrics, rolling_outcomes
+from chart_components import factor_chart
 
 BASELINE = {
     "mtum_weight": 70,
@@ -297,7 +298,7 @@ def sensitivity(
                 initial_cash=float(capital),
                 rebalance_weeks=rebalance_weeks,
             )
-            metrics = ml.performance_metrics(
+            metrics = performance_metrics(
                 result["strategy"]["equity"], result["spy"], result["rf_daily"]
             )
         except (ValueError, np.linalg.LinAlgError) as exc:
@@ -461,7 +462,7 @@ def calendar_returns(curves: dict[str, pd.Series]) -> pd.DataFrame:
     yearly = pd.DataFrame(curves).resample("YE").last()
     returns = yearly.pct_change().dropna()
     returns.index = returns.index.year
-    return returns
+    return returns.rename_axis("year")
 
 
 def trade_summary(trades: pd.DataFrame, equity: pd.Series) -> dict:
@@ -492,19 +493,18 @@ def map_to_trading(index: pd.DatetimeIndex, dates: pd.DatetimeIndex) -> pd.Datet
 
 
 def build_payload(
-    result: dict, prices: dict, params: dict, baseline: bool, curves: dict[str, pd.Series]
+    result: dict,
+    prices: dict,
+    curves: dict[str, pd.Series],
+    *,
+    drawdown_stop: float,
+    recovery: float,
 ) -> dict:
     strategy = curves["strategy"]
     static = curves["static"]
     spy = curves["spy"]
-    rf = result["rf_daily"]
-    sample_start = max(pd.Timestamp(ml.FACTOR_START), strategy.index[0])
-    sample_end = strategy.index[-1]
-
-    metrics = ml.performance_metrics(strategy, spy, rf)
-    rolling = ml.rolling_outcomes(strategy, spy)
-    rolling_static = ml.rolling_outcomes(static, spy)
-    rolling_spy = ml.rolling_outcomes(spy, spy)
+    rolling = rolling_outcomes(strategy, spy)
+    rolling_static = rolling_outcomes(static, spy)
 
     growth_s = strategy / strategy.iloc[0]
     growth_f = static / static.iloc[0]
@@ -520,7 +520,7 @@ def build_payload(
         close = curves[key]
         growth = close / close.iloc[0]
         drawdown = growth / growth.cummax() - 1.0
-        rolling_hold = ml.rolling_outcomes(strategy, close)
+        rolling_hold = rolling_outcomes(strategy, close)
         outcome = rolling_hold["benchmark"]
         buy_hold_rolling[key] = clean_metrics(
             rolling_hold["summary"]["Benchmark"].drop("Windows").to_dict()
@@ -543,10 +543,6 @@ def build_payload(
             "mtum": float(weights["MTUM"].iloc[-1]),
             "usmv": float(weights["USMV"].iloc[-1]),
         },
-        "target": {
-            "mtum": float(result["targets"]["MTUM"].iloc[-1]),
-            "usmv": float(result["targets"]["USMV"].iloc[-1]),
-        },
     }
 
     start = strategy.index[0]
@@ -564,7 +560,6 @@ def build_payload(
                 {
                     "time": date.strftime("%Y-%m-%d"),
                     "state": "Risk-on" if int(value) == 1 else "Risk-off",
-                    "drawdown": round(float(signal_series.loc[date]), 6),
                 }
             )
             previous = value
@@ -576,22 +571,14 @@ def build_payload(
     current_high = current_mtum / (1.0 + current_dd) if current_dd > -1 else np.nan
     signal_payload = {
         "drawdown": line(signal_series),
-        "regime": [
-            {
-                "time": d.strftime("%Y-%m-%d"),
-                "state": "Risk-on" if int(v) == 1 else "Risk-off",
-            }
-            for d, v in state_series.items()
-        ],
         "markers": markers,
         "thresholds": {
-            "stop": -float(params["derisk"]) / 100.0,
-            "recovery": -float(params["rerisk"]) / 100.0,
+            "stop": -drawdown_stop,
+            "recovery": -recovery,
         },
         "current": {
             "drawdown": current_dd,
             "state": "Risk-on" if int(state_series.iloc[-1]) == 1 else "Risk-off",
-            "mtum": current_mtum,
             "high": float(current_high) if np.isfinite(current_high) else 0.0,
         },
     }
@@ -611,28 +598,7 @@ def build_payload(
                 "regimeChange": row.SignalDate in switch_dates,
             }
         )
-    summary = trade_summary(trades, strategy)
-    calendar = calendar_returns(curves)
-
     return {
-        "meta": {
-            "group": GROUP_NAME,
-            "strategy": APP_NAME,
-            "sample": f"{sample_start.date()} to {sample_end.date()}",
-            "sampleShort": f"{sample_start.year}–{sample_end.year}",
-            "source": "Yahoo Finance",
-            "baseline": baseline,
-        },
-        "params": {
-            "mtum_weight": int(params["mtum_weight"]),
-            "derisk": int(params["derisk"]),
-            "rerisk": int(params["rerisk"]),
-            "lookback": int(params["lookback"]),
-            "rebalance_weeks": params["rebalance_weeks"],
-            "cost": float(params["cost"]),
-            "lag": int(params["lag"]),
-            "capital": float(params["capital"]),
-        },
         "growth": {
             "strategy": line(growth_s),
             "static": line(growth_f),
@@ -678,17 +644,10 @@ def build_payload(
                 "windows": int(rolling["summary"].loc["Windows", "Strategy"]),
                 "strategy": clean_metrics(rolling["summary"]["Strategy"].drop("Windows").to_dict()),
                 "static": clean_metrics(rolling_static["summary"]["Strategy"].drop("Windows").to_dict()),
-                "spy": clean_metrics(rolling_spy["summary"]["Strategy"].drop("Windows").to_dict()),
+                "spy": clean_metrics(rolling["summary"]["Benchmark"].drop("Windows").to_dict()),
                 **buy_hold_rolling,
             },
         },
-        "metrics": clean_metrics(metrics),
-        "tradeSummary": summary,
-        "calendar": [
-            {"year": int(year), **{key: float(value) for key, value in row.items()}}
-            for year, row in calendar.iterrows()
-        ],
-        "metaNote": "Historical simulation, not investment advice.",
     }
 
 
@@ -844,16 +803,6 @@ baseline = (
     and rebalance_weeks is None
 )
 
-params = {
-    "mtum_weight": int(mtum_weight),
-    "derisk": int(derisk),
-    "rerisk": int(rerisk),
-    "lookback": int(lookback),
-    "rebalance_weeks": rebalance_weeks,
-    "cost": float(cost),
-    "lag": int(lag),
-    "capital": float(capital),
-}
 equity = result["strategy"]["equity"]["Equity"]
 equity_curves = {
     "strategy": equity,
@@ -861,19 +810,26 @@ equity_curves = {
     "spy": result["spy"],
     **{ticker.lower(): prices_data["close"][ticker].reindex(equity.index) for ticker in TICKERS},
 }
-payload = build_payload(result, prices_data, params, baseline, equity_curves)
+payload = build_payload(
+    result,
+    prices_data,
+    equity_curves,
+    drawdown_stop=derisk / 100.0,
+    recovery=rerisk / 100.0,
+)
 payload["priceOptionsRevision"] = st.session_state.get("price_options_revision", 0)
 last_close = equity.index[-1].date()
 
 selected_curves = st.session_state.get("selected_curves", list(DEFAULT_CURVES))
 show_strategy = "strategy" in selected_curves
+headline = clean_metrics(performance_metrics(equity, result["spy"], result["rf_daily"]))
 with np.errstate(invalid="ignore", divide="ignore"):
     curve_metrics = {
         key: (
-            payload["metrics"]
+            headline
             if key == "strategy"
             else clean_metrics(
-                ml.performance_metrics(equity_curves[key], result["spy"], result["rf_daily"])
+                performance_metrics(equity_curves[key], result["spy"], result["rf_daily"])
             )
         )
         for key in selected_curves
@@ -896,10 +852,10 @@ if show_strategy and not baseline:
         pass  # The selected schedule can be viable on a history too short for the baseline.
     if baseline_result is not None:
         baseline_equity = baseline_result["strategy"]["equity"]["Equity"]
-        baseline_metrics = ml.performance_metrics(
+        baseline_metrics = performance_metrics(
             baseline_equity, baseline_result["spy"], baseline_result["rf_daily"]
         )
-        baseline_worst = ml.rolling_outcomes(
+        baseline_worst = rolling_outcomes(
             baseline_equity, baseline_result["spy"]
         )["summary"].at["Worst", "Strategy"]
         baseline_final_value = BASELINE["capital"] * baseline_equity.iloc[-1] / baseline_equity.iloc[0]
@@ -929,7 +885,6 @@ st.markdown(
 if last_close < pd.Timestamp(ml.FACTOR_LAST_CLOSE).date():
     st.warning(f"Price history is available through {last_close:%d %B %Y}. Results use this shorter sample.")
 
-headline = payload["metrics"]
 spy_metrics = curve_metrics.get("spy", {})
 with st.container(key="overview"):
     if show_strategy:
@@ -985,29 +940,19 @@ with st.container():
 # --------------------------------------------------------------------------- #
 # Factor regressions
 # --------------------------------------------------------------------------- #
-tr = payload["tradeSummary"]
-
 # Alpha is the FF5 + momentum intercept. The Ken French files lag the price
 # sample by a month or two, so the regression sample is reported explicitly.
+factor_stats = {}
 factor_error = None
 try:
     factors = load_factors()
+    factor_stats = {
+        key: fm.ff5_momentum_regression(curve.pct_change(), factors)
+        for key, curve in equity_curves.items()
+        if key in selected_curves or key in ("strategy", "static")
+    }
 except Exception as exc:  # keep the page usable if the factor site is down
-    factors = None
     factor_error = str(exc)
-
-factor_stats = {}
-if factors is not None:
-    try:
-        factor_stats = {
-            key: fm.ff5_momentum_regression(curve.pct_change(), factors)
-            for key, curve in equity_curves.items()
-            if key in selected_curves or key in ("strategy", "static")
-        }
-    except Exception as exc:
-        factors = None
-        factor_error = str(exc)
-        factor_stats = {}
 
 if factor_stats:
     strategy_alpha = factor_stats["strategy"]
@@ -1036,8 +981,6 @@ if factor_stats:
         f"Factor sample {strategy_alpha['start']} to {strategy_alpha['end']}."
     )
 else:
-    strategy_alpha = None
-    static_alpha = None
     alpha_kpi_label = "Alpha vs SPY (CAPM)"
     alpha_kpi_value = headline["Alpha"]
     baseline_alpha = baseline_metrics.get("Alpha")
@@ -1189,8 +1132,8 @@ with tab_perf:
             )
 
         st.subheader("Calendar-year returns")
-        if payload["calendar"]:
-            cal = pd.DataFrame(payload["calendar"]).set_index("year")[selected_curves]
+        cal = calendar_returns(equity_curves)[selected_curves]
+        if not cal.empty:
             st.dataframe(cal.rename(columns=CURVE_LABELS).style.format("{:.2%}"), width="stretch")
             st.caption(f"The {last_close.year} return runs through {last_close:%d %B}.")
         else:
@@ -1350,19 +1293,20 @@ with tab_risk:
 
 with tab_trades:
     st.subheader("Trade log")
+    trades = result["strategy"]["trades"]
+    trade_totals = trade_summary(trades, equity)
     with st.container(key="trade-stats"):
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric(":material/swap_horiz: Trades", tr["Trades"])
-        c2.metric(":material/balance: Rebalances", tr["Rebalances"])
-        c3.metric(":material/repeat: One-way turnover", f"{tr['Turnover']:.2f}x/yr")
-        c4.metric(":material/payments: Cost drag, total", f"{tr['CostDrag']:.2%}")
+        c1.metric(":material/swap_horiz: Trades", trade_totals["Trades"])
+        c2.metric(":material/balance: Rebalances", trade_totals["Rebalances"])
+        c3.metric(":material/repeat: One-way turnover", f"{trade_totals['Turnover']:.2f}x/yr")
+        c4.metric(":material/payments: Cost drag, total", f"{trade_totals['CostDrag']:.2%}")
     st.caption(
-        f"Total costs were **\\${tr['TotalFees']:,.0f}** on **\\${capital:,.0f}** of initial capital. "
-        f"The average ticket was **\\${tr['AverageTrade']:,.0f}**; the static mix is charged the same "
+        f"Total costs were **\\${trade_totals['TotalFees']:,.0f}** on **\\${capital:,.0f}** of initial capital. "
+        f"The average ticket was **\\${trade_totals['AverageTrade']:,.0f}**; the static mix is charged the same "
         "cost assumption at each scheduled rebalance."
     )
 
-    trades = result["strategy"]["trades"]
     if trades.empty:
         st.info("No trades in this scenario.")
     else:
