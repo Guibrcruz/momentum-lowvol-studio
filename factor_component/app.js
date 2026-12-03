@@ -305,7 +305,7 @@
         visible: state.visibility[key],
         priceLineVisible: false,
         lastValueVisible: true,
-        crosshairMarkerVisible: key !== "mtum" && key !== "usmv",
+        crosshairMarkerVisible: true,
         title: SERIES_LABELS[key],
       };
       if (!growth) options.priceFormat = pctFormat();
