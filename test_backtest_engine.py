@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from backtest_engine import performance_metrics, run_monthly_etf_backtest
+from backtest_engine import performance_metrics, run_monthly_etf_backtest, run_scheduled_etf_backtest
 
 
 def test_lag_and_costs():
@@ -41,6 +41,18 @@ def test_lag_and_costs():
     assert first_lag2["ExecDate"] == expected_lag2
 
 
+def test_scheduled_targets_can_trade_twice_in_one_month():
+    index = pd.bdate_range("2020-01-01", "2020-01-31")
+    close = pd.DataFrame({"AAA": 100.0, "BBB": 100.0}, index=index)
+    signals = pd.to_datetime(["2020-01-03", "2020-01-10"])
+    targets = pd.DataFrame({"AAA": [1.0, 0.0], "BBB": [0.0, 1.0]}, index=signals)
+
+    with np.testing.assert_raises(ValueError):
+        run_monthly_etf_backtest(close, targets)
+    trades = run_scheduled_etf_backtest(close, targets, lag=2)["trades"]
+    assert trades["ExecDate"].unique().tolist() == [pd.Timestamp("2020-01-07"), pd.Timestamp("2020-01-14")]
+
+
 def test_performance_metrics_recovers_beta():
     rng = np.random.default_rng(3)
     index = pd.bdate_range("2020-01-02", periods=500)
@@ -63,5 +75,6 @@ def test_performance_metrics_recovers_beta():
 
 if __name__ == "__main__":
     test_lag_and_costs()
+    test_scheduled_targets_can_trade_twice_in_one_month()
     test_performance_metrics_recovers_beta()
     print("Backtest engine checks passed.")

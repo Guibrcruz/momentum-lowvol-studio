@@ -14,10 +14,18 @@
     recovery: "#197653",
   };
   const STRATEGY_LINE_WIDTH = 2;
-  const BUY_HOLD_COLORS = { MTUM: COLORS.mtum, USMV: COLORS.usmv };
+  const COMPARISON_VIEWS = ["growth", "drawdown", "rolling"];
+  const SERIES_LABELS = {
+    strategy: "Strategy",
+    static: "Static mix",
+    spy: "SPY",
+    mtum: "MTUM",
+    usmv: "USMV",
+  };
   const state = {
     payload: null, view: "growth", range: "max", log: true, chart: null, ro: null, presets: {},
-    strategySeries: null, strategyVisible: true, buyHoldSeries: [], buyHoldVisible: false,
+    comparison: {},
+    visibility: { strategy: true, static: true, spy: true, mtum: false, usmv: false },
   };
 
   function fmtPct(v, digits) {
@@ -149,7 +157,7 @@
   function activeSeries() {
     const p = state.payload;
     if (!p) return [];
-    if (state.view === "price") return p.prices[$("priceTicker").value].candles;
+    if (state.view === "price") return p.prices[$("priceTicker").value]?.candles || [];
     if (state.view === "weights") return p.weights.mtum;
     if (state.view === "signal") return p.signal.drawdown;
     if (state.view === "drawdown") return p.drawdown.strategy;
@@ -200,7 +208,7 @@
     syncRangeButtons(scale.getVisibleLogicalRange());
   }
 
-  function addBaseline(chart, series, value, title) {
+  function addBaseline(series, value, title) {
     series.createPriceLine({
       price: value,
       color: COLORS.spy,
@@ -235,7 +243,7 @@
             priceLineVisible: !hovering && options.priceLineVisible,
           });
         }
-        const point = hovering ? param.seriesData.get(series) : undefined;
+        const point = hovering && series.options().visible ? param.seriesData.get(series) : undefined;
         const value = point?.close ?? point?.value;
         if (!Number.isFinite(value)) {
           label.applyOptions({ axisLabelVisible: false });
@@ -252,66 +260,114 @@
   /* ------------------------------------------------------------------ */
   /* views                                                               */
   /* ------------------------------------------------------------------ */
-  function renderBuyHold(chart, data, format, summaryLabel, priceFormat) {
-    if (!data) return;
-    const holdings = Object.entries(BUY_HOLD_COLORS).map(([ticker, color]) => {
-      const series = chart.addLineSeries({
-        color, lineWidth: 1, visible: state.buyHoldVisible,
-        priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
-        ...(priceFormat && { priceFormat }),
-      });
-      series.setData(data[ticker].points);
-      return { ticker, color, series };
-    });
-    state.buyHoldSeries = holdings.map(({ series }) => series);
+  function legendValue(label, color, value) {
+    return "<span style='color:" + color + "'>" + label + "</span> <b>" + value + "</b>";
+  }
 
-    function updateLegend(param) {
-      const hovering = Boolean(param && param.time);
-      const labels = holdings.map(({ ticker, color, series }) => {
-        const value = hovering ? param.seriesData.get(series)?.value : data[ticker].summary;
-        return "<span style='color:" + color + "'>" + ticker + "</span> <b>" + format(value) + "</b>";
-      });
-      $("buyHoldLegend").innerHTML = (hovering || !summaryLabel ? "" : summaryLabel + " · ") + labels.join(" · ");
+  function showLegend(labels, time) {
+    if (time) labels.push("<span class='muted'>" + fmtDate(time) + "</span>");
+    $("legend").innerHTML = labels.join(" · ");
+  }
+
+  function renderComparison(chart) {
+    const view = state.view;
+    const data = state.payload[view];
+    if (view === "rolling" && data.summary.windows === 0) {
+      $("legend").textContent = "";
+      const notice = document.createElement("div");
+      notice.className = "loading";
+      notice.textContent = "24-month returns need at least 505 trading closes.";
+      $("chart").appendChild(notice);
+      return;
     }
-    chart.subscribeCrosshairMove(updateLegend);
-    updateLegend();
+
+    const growth = view === "growth";
+    const summary = growth ? data.final : view === "drawdown" ? data.max : {
+      strategy: data.summary.strategy.Median,
+      static: data.summary.static.Median,
+      spy: data.summary.spy.Median,
+    };
+    // Put the thin dashed static mix above the strategy when the curves overlap.
+    const curves = {
+      spy: { points: data.spy, summary: summary.spy },
+      mtum: data.buyHold?.MTUM,
+      usmv: data.buyHold?.USMV,
+      strategy: { points: data.strategy, summary: summary.strategy },
+      static: { points: data.static, summary: summary.static },
+    };
+    for (const [key, curve] of Object.entries(curves)) {
+      if (!curve?.points?.length) continue;
+      const axisValue = key === "strategy" || key === "spy";
+      const options = {
+        color: COLORS[key],
+        lineWidth: key === "strategy" ? STRATEGY_LINE_WIDTH : 1,
+        lineStyle: key === "static" ? LightweightCharts.LineStyle.LargeDashed : LightweightCharts.LineStyle.Solid,
+        visible: state.visibility[key],
+        priceLineVisible: false,
+        lastValueVisible: axisValue,
+        crosshairMarkerVisible: key !== "mtum" && key !== "usmv",
+        title: axisValue ? SERIES_LABELS[key] : "",
+      };
+      if (!growth) options.priceFormat = pctFormat();
+
+      let series;
+      if (view === "drawdown" && key === "strategy") {
+        series = chart.addBaselineSeries({
+          ...options,
+          baseValue: { type: "price", price: 0 },
+          topLineColor: COLORS.strategy,
+          topFillColor1: "rgba(0,114,105,.08)",
+          topFillColor2: "rgba(0,114,105,.02)",
+          bottomLineColor: COLORS.strategy,
+          bottomFillColor1: "rgba(0,114,105,.04)",
+          bottomFillColor2: "rgba(0,114,105,.12)",
+        });
+      } else {
+        series = chart.addLineSeries(options);
+      }
+      series.setData(curve.points);
+      state.comparison[key] = { series, summary: curve.summary };
+    }
+    const strategy = state.comparison.strategy?.series;
+    const spy = state.comparison.spy?.series;
+    if (growth) {
+      if (strategy) addBaseline(strategy, 1, "1.0x");
+      chart.priceScale("right").applyOptions({
+        mode: state.log ? LightweightCharts.PriceScaleMode.Logarithmic : LightweightCharts.PriceScaleMode.Normal,
+      });
+    }
+    if (view === "rolling" && strategy) addBaseline(strategy, 0, "0%");
+    chart.applyOptions({ localization: { priceFormatter: growth ? fmtX : (v) => fmtPct(v, 0) } });
+    trackAxisValues(chart, [strategy, spy].filter(Boolean));
+    chart.subscribeCrosshairMove(setComparisonLegend);
+    setComparisonLegend();
   }
 
-  function renderGrowth(chart) {
-    const p = state.payload;
-    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "SPY" });
-    renderBuyHold(chart, p.growth.buyHold, fmtX, "");
-    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: STRATEGY_LINE_WIDTH, visible: state.strategyVisible, priceLineVisible: false, lastValueVisible: true, title: "Strategy" });
-    // Draw the static mix over the strategy, with gaps that reveal the teal line.
-    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed, priceLineVisible: false, lastValueVisible: false, title: "" });
-    state.strategySeries = s;
-    s.setData(p.growth.strategy);
-    f.setData(p.growth.static);
-    b.setData(p.growth.spy);
-    addBaseline(chart, s, 1.0, "1.0x");
-    chart.priceScale("right").applyOptions({
-      mode: state.log ? LightweightCharts.PriceScaleMode.Logarithmic : LightweightCharts.PriceScaleMode.Normal,
-    });
-    chart.applyOptions({ localization: { priceFormatter: (v) => v.toFixed(2) + "x" } });
-    trackAxisValues(chart, [s, b]);
-    chart.subscribeCrosshairMove((param) => {
-      if (!param.time) { setGrowthLegend(); return; }
-      const sv = param.seriesData.get(s), fv = param.seriesData.get(f), bv = param.seriesData.get(b);
-      $("legend").innerHTML =
-        "<span style='color:" + COLORS.strategy + "'>Strategy</span> <b>" + fmtX(sv && sv.value) + "</b>" +
-        " · <span style='color:" + COLORS.static + "'>Static mix</span> <b>" + fmtX(fv && fv.value) + "</b>" +
-        " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtX(bv && bv.value) + "</b>" +
-        " · <span class='muted'>" + fmtDate(param.time) + "</span>";
-    });
-    setGrowthLegend();
-  }
-
-  function setGrowthLegend() {
-    const f = state.payload.growth.final;
-    $("legend").innerHTML =
-      "<span style='color:" + COLORS.strategy + "'>Strategy</span> <b>" + fmtX(f.strategy) + "</b>" +
-      " · <span style='color:" + COLORS.static + "'>Static mix</span> <b>" + fmtX(f.static) + "</b>" +
-      " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtX(f.spy) + "</b>";
+  function setComparisonLegend(param) {
+    const view = state.view;
+    const format = view === "growth" ? fmtX : fmtPct;
+    const labels = [];
+    for (const [key, label] of Object.entries(SERIES_LABELS)) {
+      const curve = state.comparison[key];
+      if (!curve || !state.visibility[key]) continue;
+      const value = param?.time ? param.seriesData.get(curve.series)?.value : curve.summary;
+      labels.push(legendValue(label, COLORS[key], format(value)));
+    }
+    if (!labels.length) {
+      $("legend").textContent = "Select a series to display.";
+      return;
+    }
+    if (!param?.time && view === "drawdown") labels.unshift("Max drawdown");
+    if (!param?.time && view === "rolling") {
+      const { summary } = state.payload.rolling;
+      labels.unshift("Median");
+      if (state.visibility.strategy) {
+        labels.push("Strategy range <b>" + fmtPct(summary.strategy.Worst) +
+          " to " + fmtPct(summary.strategy.Best) + "</b>");
+      }
+      labels.push("<span class='muted'>" + summary.windows.toLocaleString() + " windows</span>");
+    }
+    showLegend(labels, param?.time);
   }
 
   function renderPrice(chart) {
@@ -473,101 +529,13 @@
       " · high <b>" + (c.high ? c.high.toFixed(2) : "—") + "</b>";
   }
 
-  function renderDrawdown(chart) {
-    const p = state.payload;
-    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "SPY", priceFormat: pctFormat() });
-    renderBuyHold(chart, p.drawdown.buyHold, fmtPct, "Max drawdown", pctFormat());
-    const s = chart.addBaselineSeries({
-      baseValue: { type: "price", price: 0 },
-      topLineColor: COLORS.strategy,
-      topFillColor1: "rgba(0,114,105,.08)",
-      topFillColor2: "rgba(0,114,105,.02)",
-      bottomLineColor: COLORS.strategy,
-      bottomFillColor1: "rgba(0,114,105,.04)",
-      bottomFillColor2: "rgba(0,114,105,.12)",
-      lineWidth: STRATEGY_LINE_WIDTH,
-      visible: state.strategyVisible,
-      priceLineVisible: false,
-      lastValueVisible: true,
-      title: "Strategy",
-      priceFormat: pctFormat(),
-    });
-    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed, priceLineVisible: false, lastValueVisible: false, title: "Static mix", priceFormat: pctFormat() });
-    state.strategySeries = s;
-    s.setData(p.drawdown.strategy);
-    f.setData(p.drawdown.static);
-    b.setData(p.drawdown.spy);
-    chart.applyOptions({ localization: { priceFormatter: (v) => (v * 100).toFixed(0) + "%" } });
-    trackAxisValues(chart, [s, b]);
-    chart.subscribeCrosshairMove((param) => {
-      if (!param.time) { setDrawdownLegend(); return; }
-      const sv = param.seriesData.get(s), fv = param.seriesData.get(f), bv = param.seriesData.get(b);
-      $("legend").innerHTML =
-        "<span style='color:" + COLORS.strategy + "'>Strategy</span> <b>" + fmtPct(sv && sv.value) + "</b>" +
-        " · <span style='color:" + COLORS.static + "'>Static mix</span> <b>" + fmtPct(fv && fv.value) + "</b>" +
-        " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtPct(bv && bv.value) + "</b>" +
-        " · <span class='muted'>" + fmtDate(param.time) + "</span>";
-    });
-    setDrawdownLegend();
-  }
-
-  function setDrawdownLegend() {
-    const m = state.payload.drawdown.max;
-    $("legend").innerHTML =
-      "Max drawdown · <span style='color:" + COLORS.strategy + "'>Strategy</span> <b>" + fmtPct(m.strategy) + "</b>" +
-      " · <span style='color:" + COLORS.static + "'>Static mix</span> <b>" + fmtPct(m.static) + "</b>" +
-      " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtPct(m.spy) + "</b>";
-  }
-
-  function renderRolling(chart) {
-    const p = state.payload;
-    if (p.rolling.summary.windows === 0) {
-      $("legend").textContent = "";
-      const notice = document.createElement("div");
-      notice.className = "loading";
-      notice.textContent = "24-month returns need at least 505 trading closes.";
-      $("chart").appendChild(notice);
-      return;
-    }
-    const b = chart.addLineSeries({ color: COLORS.spy, lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "SPY", priceFormat: pctFormat() });
-    renderBuyHold(chart, p.rolling.buyHold, fmtPct, "Median", pctFormat());
-    const s = chart.addLineSeries({ color: COLORS.strategy, lineWidth: STRATEGY_LINE_WIDTH, visible: state.strategyVisible, priceLineVisible: false, lastValueVisible: true, title: "Strategy", priceFormat: pctFormat() });
-    const f = chart.addLineSeries({ color: COLORS.static, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed, priceLineVisible: false, lastValueVisible: false, title: "Static mix", priceFormat: pctFormat() });
-    state.strategySeries = s;
-    s.setData(p.rolling.strategy);
-    f.setData(p.rolling.static);
-    b.setData(p.rolling.spy);
-    addBaseline(chart, s, 0, "0%");
-    chart.applyOptions({ localization: { priceFormatter: (v) => (v * 100).toFixed(0) + "%" } });
-    trackAxisValues(chart, [s, b]);
-    chart.subscribeCrosshairMove((param) => {
-      if (!param.time) { setRollingLegend(); return; }
-      const sv = param.seriesData.get(s), fv = param.seriesData.get(f), bv = param.seriesData.get(b);
-      $("legend").innerHTML =
-        "<span style='color:" + COLORS.strategy + "'>Strategy</span> <b>" + fmtPct(sv && sv.value) + "</b>" +
-        " · <span style='color:" + COLORS.static + "'>Static mix</span> <b>" + fmtPct(fv && fv.value) + "</b>" +
-        " · <span style='color:" + COLORS.spy + "'>SPY</span> <b>" + fmtPct(bv && bv.value) + "</b>" +
-        " · <span class='muted'>" + fmtDate(param.time) + "</span>";
-    });
-    setRollingLegend();
-  }
-
-  function setRollingLegend() {
-    const r = state.payload.rolling.summary;
-    $("legend").innerHTML =
-      "<span style='color:" + COLORS.strategy + "'>Strategy</span> · Median <b>" + fmtPct(r.strategy["Median"]) + "</b>" +
-      " · Worst <b>" + fmtPct(r.strategy["Worst"]) + "</b>" +
-      " · Best <b>" + fmtPct(r.strategy["Best"]) + "</b>" +
-      " · <span class='muted'>" + r.windows.toLocaleString() + " windows</span>";
-  }
-
   function render() {
-    const p = state.payload;
-    if (!p || !window.LightweightCharts) return;
+    if (!state.payload || !window.LightweightCharts) return;
     const chart = createChart();
     if (!chart) return;
 
     const view = state.view;
+    const comparison = COMPARISON_VIEWS.includes(view);
     const titles = {
       growth: "Growth of $1",
       price: $("priceTicker").value + " price and executed trades",
@@ -578,31 +546,36 @@
     };
     const notes = {
       growth: "All series start at $1. Strategy returns are net of trading costs.",
-      price: ($("showAllTrades").checked ? "All monthly rebalance trades" : "Regime-change trades") +
+      price: ($("showAllTrades").checked ? "All scheduled rebalance trades" : "Regime-change trades") +
         " · Adjusted OHLC · Full log in Trades & costs",
       weights: "Daily weights after each rebalance · MTUM vs USMV",
-      signal: "MTUM month-end close vs its trailing high · dashed lines = stop and re-risk",
+      signal: "MTUM close at each signal vs its trailing month-end high · dashed lines = stop and re-risk",
       drawdown: "Negative values are declines from the previous peak",
       rolling: "Returns cover overlapping 504-trading-day windows",
     };
     $("chartTitle").textContent = titles[view] || "";
     $("chartNote").textContent = notes[view] || "";
     $("logBtn").hidden = view !== "growth";
+    const seriesOptions = $("seriesOptions");
+    seriesOptions.hidden = !comparison;
     const priceOptions = $("priceOptions");
     priceOptions.hidden = view !== "price";
     if (priceOptions.hidden) priceOptions.open = false;
 
-    state.strategySeries = null;
-    state.buyHoldSeries = [];
-    if (view === "growth") renderGrowth(chart);
-    else if (view === "price") renderPrice(chart);
-    else if (view === "weights") renderWeights(chart);
-    else if (view === "signal") renderSignal(chart);
-    else if (view === "drawdown") renderDrawdown(chart);
-    else renderRolling(chart);
-    $("strategyToggle").hidden = !state.strategySeries;
-    $("buyHoldToggle").hidden = !state.buyHoldSeries.length;
-    $("buyHoldLegend").hidden = !state.buyHoldSeries.length || !state.buyHoldVisible;
+    state.comparison = {};
+    if (comparison) {
+      renderComparison(chart);
+      for (const input of seriesOptions.querySelectorAll("input")) {
+        input.disabled = !state.comparison[input.value];
+        input.checked = state.visibility[input.value];
+      }
+    } else if (view === "price") {
+      renderPrice(chart);
+    } else if (view === "weights") {
+      renderWeights(chart);
+    } else {
+      renderSignal(chart);
+    }
 
     applyRange();
   }
@@ -610,6 +583,15 @@
   /* ------------------------------------------------------------------ */
   /* controls / boot                                                     */
   /* ------------------------------------------------------------------ */
+  function sendCurveSelection() {
+    window.parent.postMessage({
+      isStreamlitMessage: true,
+      type: "streamlit:setComponentValue",
+      dataType: "json",
+      value: Object.keys(SERIES_LABELS).filter((key) => state.visibility[key]),
+    }, "*");
+  }
+
   function bind() {
     $("chart").addEventListener("dblclick", (event) => {
       if (event.target.closest("a")) return;
@@ -628,22 +610,24 @@
         priceOptions.querySelector("summary").focus();
       }
     });
-    const buyHoldToggle = $("buyHoldToggle");
-    buyHoldToggle.addEventListener("click", () => {
-      state.buyHoldVisible = !state.buyHoldVisible;
-      for (const series of state.buyHoldSeries) {
-        series.applyOptions({ visible: state.buyHoldVisible });
-      }
-      buyHoldToggle.setAttribute("aria-pressed", String(state.buyHoldVisible));
-      $("buyHoldLegend").hidden = !state.buyHoldVisible;
-    });
-    const strategyToggle = $("strategyToggle");
-    strategyToggle.addEventListener("click", () => {
-      if (!state.strategySeries) return;
-      state.strategyVisible = !state.strategyVisible;
-      state.strategySeries.applyOptions({ visible: state.strategyVisible });
-      strategyToggle.textContent = state.strategyVisible ? "Hide strategy" : "Show strategy";
-    });
+    const seriesOptions = $("seriesOptions");
+    for (const [key, label] of Object.entries(SERIES_LABELS)) {
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = key;
+      input.style.accentColor = COLORS[key];
+      input.addEventListener("change", () => {
+        const curve = state.comparison[key];
+        if (!curve) return;
+        state.visibility[key] = input.checked;
+        curve.series.applyOptions({ visible: input.checked });
+        setComparisonLegend();
+        sendCurveSelection();
+      });
+      const option = document.createElement("label");
+      option.append(input, label);
+      seriesOptions.append(option);
+    }
     const viewButtons = document.querySelectorAll("#viewbar button");
     viewButtons.forEach((button) => {
       button.addEventListener("click", () => {
@@ -681,7 +665,14 @@
     });
   }
 
-  function applyPayload(payload) {
+  function applyPayload(payload, selectedCurves) {
+    // Reruns can arrive after another toggle, so only restore selection on mount.
+    if (!state.payload && Array.isArray(selectedCurves)) {
+      for (const key of Object.keys(SERIES_LABELS)) {
+        state.visibility[key] = selectedCurves.includes(key);
+      }
+    }
+    if (state.chart && JSON.stringify(payload) === JSON.stringify(state.payload)) return;
     if (state.payload?.priceOptionsRevision !== payload.priceOptionsRevision) {
       $("priceOptionsForm").reset();
       $("priceOptions").open = false;
@@ -693,8 +684,8 @@
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (!data || data.type !== "streamlit:render") return;
-    const payload = data.args && data.args.payload;
-    if (payload) applyPayload(payload);
+    const { payload, selectedCurves } = data.args || {};
+    if (payload) applyPayload(payload, selectedCurves);
   });
 
   function boot() {

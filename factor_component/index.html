@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Momentum × Low Vol chart</title>
-<link rel="stylesheet" href="styles.css?v=11">
+<title>MTUM-USMV Factor Diversification chart</title>
+<link rel="stylesheet" href="styles.css?v=14">
 </head>
 <body>
 <div id="app">
@@ -30,7 +30,7 @@
           </select>
           <label class="price-options-checkbox">
             <input id="showAllTrades" type="checkbox">
-            <span>Show all monthly rebalance trades</span>
+            <span>Show all rebalance trades</span>
           </label>
         </form>
       </details>
@@ -41,14 +41,13 @@
         <button type="button" data-range="1y" aria-pressed="false">1Y</button>
       </div>
       <button class="top-btn" type="button" id="logBtn" title="Toggle logarithmic scale" aria-pressed="true">Log</button>
-      <button class="top-btn" type="button" id="buyHoldToggle" aria-pressed="false"
-        aria-controls="chart buyHoldLegend" title="Compare 100% MTUM and 100% USMV" hidden>Buy &amp; hold</button>
-      <button class="top-btn" type="button" id="strategyToggle" hidden>Hide strategy</button>
     </div>
+  </div>
+  <div id="seriesOptions" class="series-options" role="group" aria-labelledby="seriesOptionsLabel" hidden>
+    <span id="seriesOptionsLabel" class="series-options-label">Show</span>
   </div>
   <div class="chart-legends">
     <div class="legend" id="legend">Loading…</div>
-    <div class="legend" id="buyHoldLegend" hidden></div>
   </div>
 
   <div id="chart"></div>
@@ -59,6 +58,6 @@
 </div>
 
 <script src="lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

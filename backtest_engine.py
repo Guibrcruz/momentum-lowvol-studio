@@ -1,8 +1,8 @@
-"""Generic long-only monthly ETF backtest and performance metrics.
+"""Generic long-only scheduled ETF backtest and performance metrics.
 
 Extracted from the Treasury Yield Trend module so the factor strategy can use
-the same accounting without importing Treasury-specific code. The engine holds
-one target per month, executes on the close of the lag-th session after the
+the same accounting without importing Treasury-specific code. The engine applies
+scheduled targets, executes on the close of the lag-th session after the
 signal, charges proportional costs on traded notional, and reports the metrics
 required by the 2270 brief.
 """
@@ -142,6 +142,20 @@ def run_monthly_etf_backtest(
     cost_bps: float = 5.0,
     initial_cash: float = 100_000.0,
 ) -> dict:
+    """Run at most one scheduled target per calendar month."""
+    if isinstance(targets.index, pd.DatetimeIndex) and targets.index.to_period("M").has_duplicates:
+        raise ValueError("Provide at most one target per month.")
+    return run_scheduled_etf_backtest(close, targets, lag=lag, cost_bps=cost_bps, initial_cash=initial_cash)
+
+
+def run_scheduled_etf_backtest(
+    close: pd.DataFrame,
+    targets: pd.DataFrame,
+    *,
+    lag: int = 2,
+    cost_bps: float = 5.0,
+    initial_cash: float = 100_000.0,
+) -> dict:
     """Execute long-only ETF targets on the close of the lag-th session after each signal.
 
     The caller supplies adjusted closes on the US equity trading calendar,
@@ -157,11 +171,11 @@ def run_monthly_etf_backtest(
     if (
         len(close) < 2
         or targets.empty
+        or not isinstance(targets.index, pd.DatetimeIndex)
         or targets.index.has_duplicates
         or not targets.index.is_monotonic_increasing
-        or targets.index.to_period("M").has_duplicates
     ):
-        raise ValueError("Provide at least two price dates and at most one target per month.")
+        raise ValueError("Provide at least two price dates and unique, ascending target dates.")
     if targets.index.min() < close.index[0] or targets.columns.has_duplicates:
         raise ValueError("Use unique ETF tickers and begin the price calendar on or before the first signal.")
 
