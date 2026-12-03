@@ -1,4 +1,4 @@
-"""Momentum x Low Vol — Group CD's 2270 candidate strategy dashboard.
+"""MTUM-USMV Factor Diversification — Group CD's 2270 candidate dashboard.
 
 The drawdown-stop rule and backtest live in ``momentum_lowvol.py``. This page
 only builds the visual payload, KPI cards, tables and controls. The default
@@ -10,9 +10,10 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-import momentum_lowvol as ml
-from chart_components import factor_chart
 import factor_model as fm
+import momentum_lowvol as ml
+from backtest_engine import performance_metrics, rolling_outcomes
+from chart_components import factor_chart
 
 BASELINE = {
     "mtum_weight": 70,
@@ -21,67 +22,214 @@ BASELINE = {
     "lookback": 6,
     "cost": 5.0,
     "lag": 2,
-    "capital": 100_000.0,
-    "candle": "MTUM",
-    "show_all_legs": False,
+    "capital": 100_000,
+    "rebalance_period": "Calendar month-end",
 }
 TICKERS = ["MTUM", "USMV"]
+CURVE_LABELS = {
+    "strategy": "Strategy",
+    "static": "Static mix",
+    "spy": "SPY",
+    **{ticker.lower(): ticker for ticker in TICKERS},
+}
+DEFAULT_CURVES = ("strategy", "static", "spy")
+APP_NAME = "MTUM-USMV Factor Diversification"
 GROUP_NAME = "Group CD"
+DATA_VERSION = ml.FACTOR_LAST_CLOSE
 
 st.set_page_config(
-    page_title=f"Momentum × Low Vol | {GROUP_NAME}",
+    page_title=APP_NAME,
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
-st.markdown(
+st.html(
     """
     <style>
-    .stApp {background: #0b0e11; color: #e7ebf2;}
-    [data-testid="stHeader"] {background: #0b0e11;}
-    [data-testid="stToolbar"] {display: none;}
+    :root {
+        --dashboard-paper: #f4f3ed;
+        --dashboard-panel: #ecebe3;
+        --dashboard-surface: #faf9f4;
+        --dashboard-ink: #3d3a2a;
+        --dashboard-muted: #615d50;
+        --dashboard-border: #d3d2ca;
+        --dashboard-accent: #bb5a38;
+        --dashboard-accent-text: #874225;
+    }
+    .stApp {background: var(--dashboard-paper); color: var(--dashboard-ink);}
+    [data-testid="stHeader"] {background: var(--dashboard-paper); z-index: 1000;}
+    [data-testid="stToolbarActions"], [data-testid="stAppDeployButton"] {display: none;}
+    [data-testid="stExpandSidebarButton"] {
+        gap: .35rem; padding: 0 .65rem; border: 1px solid var(--dashboard-border); border-radius: 8px;
+        color: var(--dashboard-ink); background: var(--dashboard-surface);
+    }
+    [data-testid="stExpandSidebarButton"]::after {content: "Scenario settings"; font-size: .78rem;}
+    [data-testid="stLayoutWrapper"]:has(> .st-key-header-menus) {display: contents;}
+    .st-key-header-menus {
+        position: fixed;
+        top: .65rem;
+        right: clamp(.85rem, 3vw, 2.6rem);
+        z-index: 1001;
+        width: max-content !important;
+        min-width: 0;
+        gap: .45rem;
+    }
+    .st-key-header-menus [data-testid="stPopoverButton"],
+    :is(.st-key-header-menus, .st-key-sensitivity-action) .stButton button {
+        min-height: 2.35rem;
+        padding: .3rem .65rem;
+        border: 1px solid #bab5a6;
+        border-radius: 8px;
+        background: var(--dashboard-surface);
+        color: var(--dashboard-ink);
+        font-size: .85rem;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    .st-key-header-menus [data-testid="stPopoverButton"] p,
+    :is(.st-key-header-menus, .st-key-sensitivity-action) .stButton button p {
+        color: inherit; font-size: inherit; line-height: 1.2;
+    }
+    .st-key-header-menus [data-testid="stPopoverButton"]:hover {
+        border-color: var(--dashboard-accent);
+        color: var(--dashboard-accent-text);
+    }
+    :is(.st-key-header-menus, .st-key-sensitivity-action) .stButton button {
+        border-color: var(--dashboard-accent-text);
+        background: var(--dashboard-accent-text);
+        color: #fff;
+    }
+    :is(.st-key-header-menus, .st-key-sensitivity-action) .stButton button:hover {
+        border-color: #6b331d;
+        background: #6b331d;
+        color: #fff;
+    }
     #MainMenu, footer {visibility: hidden;}
-    .block-container {padding: .45rem 1.25rem 2.2rem; max-width: 1500px;}
-    h1, h2, h3 {color: #e7ebf2; letter-spacing: -.3px;}
-    p, li, .stMarkdown {color: #aeb8c6;}
-    [data-testid="stSidebar"] {background: #0f1318; border-right: 1px solid #232b38;}
-    [data-testid="stSidebar"] .block-container {padding: 1.1rem .9rem;}
-    [data-testid="stSidebar"] h3 {font-size: 13px; letter-spacing: 1.2px; color: #00c2a8;}
-    [data-testid="stMetric"] {
-        background: #131820; border: 1px solid #232b38; border-radius: 8px;
-        padding: 9px 11px; min-height: 74px;
+    .block-container {padding: 4.1rem clamp(.85rem, 3vw, 2.6rem) 2.5rem; max-width: 1580px;}
+    h1, h2, h3 {color: var(--dashboard-ink); letter-spacing: -.025em;}
+    p, li, .stMarkdown {color: var(--dashboard-muted);}
+    [data-testid="stSidebar"] {background: #e8e7dd; border-right: 1px solid var(--dashboard-border);}
+    [data-testid="stSidebar"] h2 {font-size: 1.15rem; padding: 0;}
+    [data-testid="stSidebar"] h4 {font-size: .82rem; padding: .15rem 0 0; color: var(--dashboard-muted);}
+    [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {line-height: 1.4;}
+    [data-testid="stMetric"] {padding: .2rem .1rem .35rem;}
+    [data-testid="stMetricValue"] {
+        color: var(--dashboard-ink); font-size: clamp(1.2rem, 2.1vw, 1.7rem);
+        letter-spacing: -.035em; font-variant-numeric: tabular-nums;
     }
-    [data-testid="stMetricValue"] {color: #e7ebf2; font-size: 1.45rem; letter-spacing: -.4px;}
-    [data-testid="stMetricLabel"] {color: #8b96a8; font-size: .72rem; text-transform: uppercase; letter-spacing: .5px;}
-    [data-testid="stMetricDelta"] {font-size: .7rem;}
-    .stTabs [data-baseweb="tab-list"] {gap: 4px; border-bottom: 1px solid #232b38;}
-    .stTabs [data-baseweb="tab"] {color: #8b96a8; font-size: 11px; font-weight: 600; padding: 8px 10px;}
-    .stTabs [aria-selected="true"] {color: #00c2a8;}
-    [data-testid="stDataFrame"] {border: 1px solid #232b38; border-radius: 8px;}
-    [data-testid="stExpander"] {background: #131820; border: 1px solid #232b38; border-radius: 8px;}
+    .st-key-overview [data-testid="stMetricValue"] {font-size: clamp(1.55rem, 3vw, 2.4rem);}
+    [data-testid="stMetricLabel"] p {color: var(--dashboard-muted); font-size: .86rem;}
+    .baseline-delta {
+        display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem .5rem;
+        padding: 0 .1rem .35rem; color: var(--dashboard-muted); font-size: .85rem;
+        font-variant-numeric: tabular-nums;
+    }
+    .baseline-delta-badge {
+        padding: .12rem .45rem; border-radius: 99px; background: var(--dashboard-panel);
+    }
+    .baseline-delta-badge.favorable {background: #e2efe6; color: #197653;}
+    .baseline-delta-badge.unfavorable {background: #f5e3df; color: #a83f37;}
+    :is(.st-key-overview, .st-key-performance-metrics, .st-key-trade-stats) [data-testid="stHorizontalBlock"] {
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem 1rem;
+    }
+    .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(5, minmax(0, 1fr));}
+    :is(.st-key-overview, .st-key-performance-metrics, .st-key-trade-stats) [data-testid="stColumn"] {
+        width: auto !important; min-width: 0;
+    }
+    .stTabs {container-type: inline-size;}
+    .stTabs [role="tablist"] {
+        flex-wrap: wrap; gap: .4rem 1.25rem;
+        border-bottom: 1px solid var(--dashboard-border);
+    }
+    .stTabs [role="tab"] {
+        min-height: 3rem; padding: .5rem .875rem;
+        color: var(--dashboard-muted); font-size: 1rem; font-weight: 600;
+    }
+    .stTabs [role="tab"] p {color: inherit; font-size: 1rem; line-height: 1.25;}
+    .stTabs [role="tab"][aria-selected="true"] {color: var(--dashboard-accent-text);}
+    @container (max-width: 34rem) {
+        .stTabs [role="tablist"] {
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem .75rem;
+        }
+        .stTabs [role="tab"] {
+            width: 100%; min-width: 0; padding-inline: .5rem;
+            justify-content: center; text-align: center; white-space: normal;
+        }
+    }
+    [data-testid="stDataFrame"] {border: 1px solid var(--dashboard-border); border-radius: 10px;}
+    [data-testid="stExpander"] {background: var(--dashboard-panel); border-radius: 9px;}
     .stButton button {
-        background: #131820; color: #c8d0dc; border: 1px solid #2b3544;
-        border-radius: 5px; font-size: 11px;
+        background: var(--dashboard-surface); color: var(--dashboard-ink); border: 1px solid #bab5a6;
+        border-radius: 8px; font-size: .82rem;
     }
-    .stButton button:hover {border-color: #00c2a8; color: #00c2a8;}
-    .topline {
-        display: flex; align-items: center; justify-content: space-between;
-        color: #6f7b8d; font-size: 10px; letter-spacing: .7px; text-transform: uppercase;
-        padding: 2px 2px 8px;
+    .stButton button:hover {border-color: var(--dashboard-accent); color: var(--dashboard-accent-text);}
+    .dashboard-header {
+        display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap;
+        gap: .6rem 1.25rem; padding-bottom: .15rem;
     }
-    .topline b {color: #c8d0dc; font-weight: 600;}
-    .badge {
-        display: inline-block; padding: 3px 7px; border-radius: 4px; font-size: 9px;
-        font-weight: 700; letter-spacing: .5px;
+    .dashboard-title h1 {margin: 0; padding: 0; font-size: clamp(1.8rem, 4vw, 2.9rem); line-height: 1.1;}
+    .dashboard-title p {margin: .45rem 0 0; color: var(--dashboard-muted); font-size: .86rem;}
+    .scenario-summary {display: grid; justify-items: end; gap: .4rem; padding-top: .2rem;}
+    .scenario-state {
+        color: #514d3e; background: var(--dashboard-panel); border: 1px solid var(--dashboard-border);
+        border-radius: 99px; padding: .24rem .65rem; font-size: .75rem; font-weight: 700;
     }
-    .badge.base {color: #00c2a8; background: rgba(0,194,168,.12); border: 1px solid rgba(0,194,168,.28);}
-    .badge.custom {color: #f0b90b; background: rgba(240,185,11,.1); border: 1px solid rgba(240,185,11,.28);}
-    .side-note {color: #6f7b8d; font-size: 9px; line-height: 1.45;}
-    .side-title {color: #00c2a8; font-size: 11px; font-weight: 700; letter-spacing: 1.1px; margin-bottom: 2px;}
-    div[data-testid="stAlert"] {border-radius: 7px; font-size: 11px;}
+    .scenario-state.custom {color: var(--dashboard-accent-text); background: #f1e2d9; border-color: #d9b8a8;}
+    .scenario-summary p {margin: 0; color: var(--dashboard-muted); font-size: .78rem; font-variant-numeric: tabular-nums;}
+    div[data-testid="stAlert"] {border-radius: 9px;}
+    @media (max-width: 900px) {
+        .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(3, minmax(0, 1fr));}
+    }
+    @media (max-width: 620px) {
+        .block-container {padding-top: 3.65rem;}
+        :is(.st-key-overview, .st-key-performance-metrics, .st-key-trade-stats) [data-testid="stHorizontalBlock"] {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .scenario-summary {justify-items: start;}
+    }
+    @media (max-width: 760px) {
+        .st-key-header-menus {right: .6rem; gap: .3rem;}
+        .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button),
+        .st-key-sensitivity-action .stButton button {
+            padding-inline: .4rem; font-size: .78rem;
+        }
+    }
+    @media (max-width: 590px) {
+        .block-container {padding-top: 7.3rem;}
+        .st-key-header-menus {
+            top: 3.1rem; left: 0; right: 0; width: auto !important;
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+            align-items: stretch; padding: .3rem .6rem .5rem;
+            background: var(--dashboard-paper); border-bottom: 1px solid var(--dashboard-border);
+        }
+        .st-key-header-menus > [data-testid="stLayoutWrapper"] {width: 100% !important; min-width: 0;}
+        .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button) {
+            width: 100%; min-width: 0; height: 2.7rem; white-space: normal;
+        }
+        .st-key-sensitivity-action .stButton button {height: 2.7rem;}
+    }
     </style>
+    <script>
+    (() => {
+        // Streamlit paints dataframe headings on a dedicated Glide canvas.
+        const context = CanvasRenderingContext2D.prototype;
+        const font = Object.getOwnPropertyDescriptor(context, "font");
+        if (!font?.set || font.set.name === "setTableHeaderFont") return;
+
+        Object.defineProperty(context, "font", {
+            ...font,
+            set: function setTableHeaderFont(value) {
+                const isHeader = this.canvas.previousElementSibling?.matches('canvas[data-testid="data-grid-canvas"]');
+                if (isHeader && typeof value === "string") {
+                    value = `700 ${value.replace(/^(?:normal|bold|[1-9]00) +/, "")}`;
+                }
+                font.set.call(this, value);
+            },
+        });
+    })();
+    </script>
     """,
-    unsafe_allow_html=True,
+    unsafe_allow_javascript=True,
 )
 
 
@@ -89,7 +237,8 @@ st.markdown(
 # Data and scenario
 # --------------------------------------------------------------------------- #
 @st.cache_data(ttl=3600, show_spinner="Downloading factor ETFs…")
-def load_inputs() -> dict:
+def load_inputs(data_version: str) -> dict:
+    # The sample cutoff is part of the cache key.
     return ml.download_factor_data()
 
 
@@ -100,6 +249,7 @@ def load_factors() -> pd.DataFrame:
 
 @st.cache_data(show_spinner=False)
 def run_scenario(
+    close: pd.DataFrame,
     mtum_weight: int,
     derisk: int,
     rerisk: int,
@@ -107,10 +257,11 @@ def run_scenario(
     cost: float,
     lag: int,
     capital: float,
+    rebalance_weeks: int | None,
 ) -> dict:
-    prices = load_inputs()
+    # Include the price snapshot in the cache key.
     return ml.run_factor_scenario(
-        prices["close"],
+        close,
         mtum_weight=mtum_weight / 100.0,
         lookback_months=int(lookback),
         drawdown_stop=derisk / 100.0,
@@ -118,11 +269,13 @@ def run_scenario(
         cost_bps=float(cost),
         lag=int(lag),
         initial_cash=float(capital),
+        rebalance_weeks=rebalance_weeks,
     )
 
 
 @st.cache_data(show_spinner=False)
 def sensitivity(
+    close: pd.DataFrame,
     mtum_weight: int,
     derisk: int,
     rerisk: int,
@@ -130,23 +283,26 @@ def sensitivity(
     cost: float,
     lag: int,
     capital: float,
+    rebalance_weeks: int | None,
 ) -> dict:
-    prices = load_inputs()
-
     def one(cost_bps: float, lookback_months: int, stop: float, recovery: float) -> dict:
-        result = ml.run_factor_scenario(
-            prices["close"],
-            mtum_weight=mtum_weight / 100.0,
-            lookback_months=int(lookback_months),
-            drawdown_stop=float(stop) / 100.0,
-            recovery=float(recovery) / 100.0,
-            cost_bps=float(cost_bps),
-            lag=int(lag),
-            initial_cash=float(capital),
-        )
-        metrics = ml.performance_metrics(
-            result["strategy"]["equity"], result["spy"], result["rf_daily"]
-        )
+        try:
+            result = ml.run_factor_scenario(
+                close,
+                mtum_weight=mtum_weight / 100.0,
+                lookback_months=int(lookback_months),
+                drawdown_stop=float(stop) / 100.0,
+                recovery=float(recovery) / 100.0,
+                cost_bps=float(cost_bps),
+                lag=int(lag),
+                initial_cash=float(capital),
+                rebalance_weeks=rebalance_weeks,
+            )
+            metrics = performance_metrics(
+                result["strategy"]["equity"], result["spy"], result["rf_daily"]
+            )
+        except (ValueError, np.linalg.LinAlgError) as exc:
+            return {"error": str(exc)}
         return {
             "cagr": metrics["CAGR"],
             "sharpe": metrics["Sharpe"],
@@ -215,12 +371,98 @@ def clean_metrics(metrics: dict) -> dict:
     return out
 
 
-def calendar_returns(equity: pd.Series, static: pd.Series, spy: pd.Series) -> pd.DataFrame:
-    frame = pd.DataFrame({"Strategy": equity, "Static mix": static, "SPY": spy})
-    yearly = frame.resample("YE").last()
+def format_metric(value: float | None, spec: str) -> str:
+    return format(value, spec) if value is not None and np.isfinite(value) else "—"
+
+
+def style_sensitivity_value(value: float, reference: float | None, spec: str) -> str:
+    if reference is None or not np.isfinite([value, reference]).all():
+        return ""
+    if format(value, spec) == format(reference, spec):
+        return ""
+    if value > reference:
+        return "background-color: #e2efe6; color: #197653"
+    return "background-color: #f5e3df; color: #a83f37"
+
+
+def metric_difference(
+    value: float | None, benchmark: float | None, unit: str, precision: int | None = None
+) -> tuple[float, str] | None:
+    if value is None or benchmark is None or not np.isfinite([value, benchmark]).all():
+        return None
+    if precision is None:
+        precision = 0 if unit == "$" else 2
+    scale = 100 if unit == "pp" else 1
+    difference = round((value - benchmark) * scale, precision)
+    magnitude = f"{abs(difference):,.{precision}f}"
+    amount = f"${magnitude}" if unit == "$" else f"{magnitude} {unit}".rstrip()
+    sign = "+" if difference > 0 else "-" if difference < 0 else ""
+    return difference, sign + amount
+
+
+def spy_delta(
+    value: float | None, benchmark: float | None, unit: str = "", *, lower_is_better: bool = False
+) -> dict:
+    comparison = metric_difference(value, benchmark, unit)
+    if comparison is None:
+        return {}
+    difference, amount = comparison
+    color = "inverse" if lower_is_better else "normal"
+    return {
+        "delta": amount,
+        "delta_color": color if difference else "off",
+        "delta_arrow": "auto" if difference else "off",
+        "delta_description": "vs SPY",
+    }
+
+
+def show_baseline_delta(
+    column,
+    value: float | None,
+    reference: float | None,
+    unit: str = "",
+    *,
+    precision: int | None = None,
+    lower_is_better: bool = False,
+    directional_only: bool = False,
+) -> None:
+    comparison = metric_difference(value, reference, unit, precision)
+    if comparison is None:
+        return
+    difference, amount = comparison
+    tone = ""
+    if difference:
+        arrow = "↑" if difference > 0 else "↓"
+        amount = f'<span aria-hidden="true">{arrow}</span> {amount}'
+        if not directional_only:
+            tone = "favorable" if (difference > 0) != lower_is_better else "unfavorable"
+    column.html(
+        f'<div class="baseline-delta"><span class="baseline-delta-badge {tone}">{amount}</span>'
+        '<span>vs Baseline</span></div>'
+    )
+
+
+def static_mix_stats(result: dict) -> dict:
+    strategy_returns = result["strategy"]["equity"]["Equity"].pct_change().dropna()
+    static_returns = result["static"]["equity"]["Equity"].pct_change().dropna()
+    active_returns = strategy_returns - static_returns
+    active_std = active_returns.std(ddof=1)
+    state = result["state"]
+    regimes = int((state != state.shift()).sum())
+    return {
+        "correlation": strategy_returns.corr(static_returns),
+        "tracking_error": active_std * np.sqrt(252),
+        "information_ratio": active_returns.mean() / active_std * np.sqrt(252) if active_std > 0 else None,
+        "switches": max(regimes - 1, 0),
+        "average_run": len(state) / regimes if regimes else None,
+    }
+
+
+def calendar_returns(curves: dict[str, pd.Series]) -> pd.DataFrame:
+    yearly = pd.DataFrame(curves).resample("YE").last()
     returns = yearly.pct_change().dropna()
     returns.index = returns.index.year
-    return returns
+    return returns.rename_axis("year")
 
 
 def trade_summary(trades: pd.DataFrame, equity: pd.Series) -> dict:
@@ -250,16 +492,19 @@ def map_to_trading(index: pd.DatetimeIndex, dates: pd.DatetimeIndex) -> pd.Datet
     return index[positions]
 
 
-def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> dict:
-    strategy = result["strategy"]["equity"]["Equity"]
-    static = result["static"]["equity"]["Equity"]
-    spy = result["spy"]
-    rf = result["rf_daily"]
-
-    metrics = ml.performance_metrics(strategy, spy, rf)
-    rolling = ml.rolling_outcomes(strategy, spy)
-    rolling_static = ml.rolling_outcomes(static, spy)
-    rolling_spy = ml.rolling_outcomes(spy, spy)
+def build_payload(
+    result: dict,
+    prices: dict,
+    curves: dict[str, pd.Series],
+    *,
+    drawdown_stop: float,
+    recovery: float,
+) -> dict:
+    strategy = curves["strategy"]
+    static = curves["static"]
+    spy = curves["spy"]
+    rolling = rolling_outcomes(strategy, spy)
+    rolling_static = rolling_outcomes(static, spy)
 
     growth_s = strategy / strategy.iloc[0]
     growth_f = static / static.iloc[0]
@@ -268,6 +513,28 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
     dd_f = growth_f / growth_f.cummax() - 1.0
     dd_b = growth_b / growth_b.cummax() - 1.0
 
+    buy_hold = {"growth": {}, "drawdown": {}, "rolling": {}}
+    buy_hold_rolling = {}
+    for ticker in TICKERS:
+        key = ticker.lower()
+        close = curves[key]
+        growth = close / close.iloc[0]
+        drawdown = growth / growth.cummax() - 1.0
+        rolling_hold = rolling_outcomes(strategy, close)
+        outcome = rolling_hold["benchmark"]
+        buy_hold_rolling[key] = clean_metrics(
+            rolling_hold["summary"]["Benchmark"].drop("Windows").to_dict()
+        )
+        for view, series, summary in (
+            ("growth", growth, growth.iloc[-1]),
+            ("drawdown", drawdown, drawdown.min()),
+            ("rolling", outcome, outcome.median()),
+        ):
+            buy_hold[view][ticker] = {
+                "points": line(series),
+                "summary": float(summary) if pd.notna(summary) else None,
+            }
+
     weights = result["strategy"]["weights"].reindex(strategy.index).fillna(0.0)
     weight_payload = {
         "mtum": line(weights["MTUM"]),
@@ -275,10 +542,6 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
         "current": {
             "mtum": float(weights["MTUM"].iloc[-1]),
             "usmv": float(weights["USMV"].iloc[-1]),
-        },
-        "target": {
-            "mtum": float(result["targets"]["MTUM"].iloc[-1]),
-            "usmv": float(result["targets"]["USMV"].iloc[-1]),
         },
     }
 
@@ -297,88 +560,50 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
                 {
                     "time": date.strftime("%Y-%m-%d"),
                     "state": "Risk-on" if int(value) == 1 else "Risk-off",
-                    "drawdown": round(float(signal_series.loc[date]), 6),
                 }
             )
             previous = value
 
     current_dd = float(signal_series.iloc[-1])
-    current_mtum = float(prices["close"]["MTUM"].loc[strategy.index[-1]])
+    current_mtum = float(
+        prices["close"]["MTUM"].reindex(strategy.index).ffill().iloc[-1]
+    )
     current_high = current_mtum / (1.0 + current_dd) if current_dd > -1 else np.nan
     signal_payload = {
         "drawdown": line(signal_series),
-        "regime": [
-            {
-                "time": d.strftime("%Y-%m-%d"),
-                "state": "Risk-on" if int(v) == 1 else "Risk-off",
-            }
-            for d, v in state_series.items()
-        ],
         "markers": markers,
         "thresholds": {
-            "stop": -float(params["derisk"]) / 100.0,
-            "recovery": -float(params["rerisk"]) / 100.0,
+            "stop": -drawdown_stop,
+            "recovery": -recovery,
         },
         "current": {
             "drawdown": current_dd,
             "state": "Risk-on" if int(state_series.iloc[-1]) == 1 else "Risk-off",
-            "mtum": current_mtum,
             "high": float(current_high) if np.isfinite(current_high) else 0.0,
         },
     }
 
-    ticker = params["candle"]
     targets = result["targets"]
     switch_dates = targets.index[
         (targets.diff().abs().sum(axis=1).fillna(1.0) > 1e-9)
     ]
-    ticker_trades = result["strategy"]["trades"]
-    ticker_trades = ticker_trades.loc[ticker_trades["Ticker"] == ticker].copy()
-    if not params.get("show_all_legs", False):
-        ticker_trades = ticker_trades.loc[
-            ticker_trades["SignalDate"].isin(switch_dates)
-        ]
-    price_rows = []
-    if not ticker_trades.empty:
-        for _, row in ticker_trades.iterrows():
-            price_rows.append(
-                {
-                    "signalDate": pd.Timestamp(row["SignalDate"]).strftime("%Y-%m-%d"),
-                    "execDate": pd.Timestamp(row["ExecDate"]).strftime("%Y-%m-%d"),
-                    "action": row["Action"],
-                    "price": round(float(row["Price"]), 4),
-                    "notional": round(float(row["Notional"]), 2),
-                    "fee": round(float(row["Fee"]), 2),
-                }
-            )
-
     trades = result["strategy"]["trades"]
-    summary = trade_summary(trades, strategy)
-    calendar = calendar_returns(strategy, static, spy)
-
+    trades_by_ticker = {ticker: [] for ticker in TICKERS}
+    for row in trades.itertuples(index=False):
+        trades_by_ticker[row.Ticker].append(
+            {
+                "execDate": row.ExecDate.strftime("%Y-%m-%d"),
+                "action": row.Action,
+                "price": round(float(row.Price), 4),
+                "regimeChange": row.SignalDate in switch_dates,
+            }
+        )
     return {
-        "meta": {
-            "group": GROUP_NAME,
-            "strategy": "Momentum × Low Vol",
-            "sample": f"{ml.FACTOR_START} to {ml.FACTOR_LAST_CLOSE}",
-            "sampleShort": f"{ml.FACTOR_START[:4]}–{ml.FACTOR_LAST_CLOSE[:4]}",
-            "source": "Yahoo Finance",
-            "baseline": baseline,
-        },
-        "params": {
-            "mtum_weight": int(params["mtum_weight"]),
-            "derisk": int(params["derisk"]),
-            "rerisk": int(params["rerisk"]),
-            "lookback": int(params["lookback"]),
-            "cost": float(params["cost"]),
-            "lag": int(params["lag"]),
-            "capital": float(params["capital"]),
-            "candle": ticker,
-        },
         "growth": {
             "strategy": line(growth_s),
             "static": line(growth_f),
             "spy": line(growth_b),
+            "buyHold": buy_hold["growth"],
             "final": {
                 "strategy": float(growth_s.iloc[-1]),
                 "static": float(growth_f.iloc[-1]),
@@ -389,6 +614,7 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
             "strategy": line(dd_s),
             "static": line(dd_f),
             "spy": line(dd_b),
+            "buyHold": buy_hold["drawdown"],
             "max": {
                 "strategy": float(dd_s.min()),
                 "static": float(dd_f.min()),
@@ -398,50 +624,30 @@ def build_payload(result: dict, prices: dict, params: dict, baseline: bool) -> d
         "weights": weight_payload,
         "signal": signal_payload,
         "prices": {
-            "ticker": ticker,
-            "mode": "all monthly rebalance legs"
-            if params.get("show_all_legs", False)
-            else "regime-change legs only",
-            "candles": candles(
-                prices["open"][ticker].reindex(strategy.index),
-                prices["high"][ticker].reindex(strategy.index),
-                prices["low"][ticker].reindex(strategy.index),
-                prices["close"][ticker].reindex(strategy.index),
-            ),
-            "trades": price_rows,
+            ticker: {
+                "candles": candles(
+                    prices["open"][ticker].reindex(strategy.index),
+                    prices["high"][ticker].reindex(strategy.index),
+                    prices["low"][ticker].reindex(strategy.index),
+                    prices["close"][ticker].reindex(strategy.index),
+                ),
+                "trades": trades_by_ticker[ticker],
+            }
+            for ticker in TICKERS
         },
         "rolling": {
             "strategy": line(rolling["strategy"]),
             "static": line(rolling_static["strategy"]),
             "spy": line(rolling["benchmark"]),
+            "buyHold": buy_hold["rolling"],
             "summary": {
                 "windows": int(rolling["summary"].loc["Windows", "Strategy"]),
-                "strategy": {
-                    key: float(rolling["summary"].loc[key, "Strategy"])
-                    for key in ["Worst", "Median", "Best", "% Positive"]
-                },
-                "static": {
-                    key: float(rolling_static["summary"].loc[key, "Strategy"])
-                    for key in ["Worst", "Median", "Best", "% Positive"]
-                },
-                "spy": {
-                    key: float(rolling_spy["summary"].loc[key, "Strategy"])
-                    for key in ["Worst", "Median", "Best", "% Positive"]
-                },
+                "strategy": clean_metrics(rolling["summary"]["Strategy"].drop("Windows").to_dict()),
+                "static": clean_metrics(rolling_static["summary"]["Strategy"].drop("Windows").to_dict()),
+                "spy": clean_metrics(rolling["summary"]["Benchmark"].drop("Windows").to_dict()),
+                **buy_hold_rolling,
             },
         },
-        "metrics": clean_metrics(metrics),
-        "tradeSummary": summary,
-        "calendar": [
-            {
-                "year": int(year),
-                "strategy": float(row["Strategy"]),
-                "static": float(row["Static mix"]),
-                "spy": float(row["SPY"]),
-            }
-            for year, row in calendar.iterrows()
-        ],
-        "metaNote": "Historical simulation, not investment advice.",
     }
 
 
@@ -456,14 +662,18 @@ for key, value in BASELINE.items():
 def reset_defaults() -> None:
     for key, value in BASELINE.items():
         st.session_state[key] = value
+    st.session_state["price_options_revision"] = st.session_state.get("price_options_revision", 0) + 1
+
+
+def save_curve_selection() -> None:
+    selection = st.session_state.get("factor_chart")
+    if isinstance(selection, (list, tuple)):
+        st.session_state["selected_curves"] = [key for key in CURVE_LABELS if key in selection]
 
 
 with st.sidebar:
-    st.markdown("<div class='side-title'>ASSUMPTIONS</div>", unsafe_allow_html=True)
-    st.caption(
-        f"{GROUP_NAME} · 2270 candidate strategy. Defaults are the Momentum × Low Vol "
-        "baseline, 2014–2026."
-    )
+    st.header("Scenario settings")
+    st.markdown("#### Strategy")
     mtum_weight = st.slider(
         "MTUM weight when risk-on (%)",
         50,
@@ -478,79 +688,97 @@ with st.sidebar:
         25,
         step=1,
         key="derisk",
-        help="Cut momentum when its month-end close is this far below its trailing high.",
+        help="Cut momentum when MTUM closes this far below its trailing month-end high on a signal date.",
     )
+    max_rerisk = min(20, derisk - 1)
+    previous_max_rerisk = st.session_state.get("max_rerisk", max_rerisk)
+    st.session_state["max_rerisk"] = max_rerisk
+    previous_rerisk = st.session_state["rerisk"]
+    # Changing the slider bounds changes its widget ID. Carry over the valid value.
+    st.session_state["rerisk"] = min(previous_rerisk, max_rerisk)
     rerisk = st.slider(
         "Re-risk after recovery (%)",
         1,
-        20,
+        max_rerisk,
         step=1,
         key="rerisk",
         help="Restore momentum after it recovers this far from the high. It must be below the stop.",
     )
+    if previous_max_rerisk != max_rerisk or previous_rerisk != rerisk:
+        message = f"With the drawdown stop at {derisk}%, the re-risk range is now **1%–{max_rerisk}%**."
+        if previous_rerisk != rerisk:
+            message += f" Re-risk adjusted from {previous_rerisk}% to **{rerisk}%**."
+        st.caption(message)
     lookback = st.slider(
         "High lookback (months)",
         3,
         12,
         step=1,
         key="lookback",
-        help="The trailing high used to measure the drawdown. The baseline is 6 months.",
+        help="Number of completed month-end closes used to find MTUM's trailing high.",
     )
-    cost = st.slider(
-        "Transaction cost (bps per side)",
-        0,
-        30,
-        step=1,
-        key="cost",
-        help="Commission, spread and slippage. The baseline is 5 bps.",
+    st.markdown("#### Rebalancing")
+    weekly_periods = {
+        f"{weeks} {'week' if weeks == 1 else 'weeks'}": weeks for weeks in range(1, 13)
+    }
+    rebalance_periods = list(weekly_periods)
+    rebalance_periods.insert(4, BASELINE["rebalance_period"])
+    rebalance_period = st.select_slider(
+        "Rebalancing period",
+        options=rebalance_periods,
+        key="rebalance_period",
+        help="Calendar month-end is the baseline. Week intervals check on the last trading session of each scheduled week.",
     )
-    lag = st.slider(
-        "Execution lag (trading sessions)",
-        1,
-        3,
-        step=1,
-        key="lag",
-        help="Month-end signal; trade at the close of the lag-th session after month-end.",
-    )
-    capital = st.number_input(
-        "Initial capital (USD)",
-        10_000,
-        1_000_000,
-        step=10_000,
-        key="capital",
-    )
-    candle = st.selectbox(
-        "ETF for the candle view",
-        TICKERS,
-        key="candle",
-        help="The Price & trades view shows this ETF's candles and its own buy/sell legs.",
-    )
-    show_all_legs = st.checkbox(
-        "Show all monthly rebalance legs",
-        key="show_all_legs",
-        help="Off: show only legs when the drawdown state changes. On: show every monthly rebalance.",
-    )
-    st.button("Reset to baseline", width="stretch", on_click=reset_defaults)
-    st.markdown(
-        "<div class='side-note' style='margin-top:10px'>"
-        "<b style='color:#c8d0dc'>Baseline</b><br>"
-        "70% MTUM / 30% USMV when risk-on · 10% stop · 5% re-risk · "
-        "6-month high · 5 bps cost · t+2 close.<br><br>"
-        "Risk-off is 30% MTUM / 70% USMV. The static mix holds 70/30 every month."
-        "</div>",
-        unsafe_allow_html=True,
-    )
+
+rebalance_weeks = weekly_periods.get(rebalance_period)
+if rebalance_weeks is None:
+    schedule_label = rebalance_period
+    regime_unit = "months"
+else:
+    schedule_label = f"Every {rebalance_period}"
+    regime_unit = "checks"
+
+with st.container(key="header-menus", width="content", horizontal=True, vertical_alignment="center"):
+    with st.popover("Execution & Capital"):
+        cost = st.slider(
+            "Transaction cost (bps per side)",
+            0,
+            30,
+            step=1,
+            key="cost",
+            help="Commission, spread and slippage. The baseline is 5 bps.",
+        )
+        lag = st.slider(
+            "Execution lag (trading sessions)",
+            1,
+            3,
+            step=1,
+            key="lag",
+            help="Trade at the close of the selected trading session after the signal.",
+        )
+        capital_was_invalid = st.session_state["capital"] is None
+        if capital_was_invalid:
+            st.session_state["capital"] = st.session_state.get("last_valid_capital", BASELINE["capital"])
+        capital = st.number_input(
+            "Initial capital (USD)",
+            10_000,
+            1_000_000,
+            value=None,
+            step=10_000,
+            key="capital",
+        )
+        st.session_state["last_valid_capital"] = capital
+        if capital_was_invalid:
+            st.caption("Using the last valid capital amount. Enter $10,000 to $1,000,000.")
+    st.button("Reset Baseline", type="primary", on_click=reset_defaults)
 
 # --------------------------------------------------------------------------- #
 # Run
 # --------------------------------------------------------------------------- #
-if int(rerisk) >= int(derisk):
-    st.error("The re-risk threshold must be below the drawdown stop. Lower it or raise the stop.")
-    st.stop()
-
 try:
-    prices_data = load_inputs()
+    prices_data = load_inputs(DATA_VERSION)
     result = run_scenario(
+        prices_data["close"],
         int(mtum_weight),
         int(derisk),
         int(rerisk),
@@ -558,6 +786,7 @@ try:
         float(cost),
         int(lag),
         float(capital),
+        rebalance_weeks,
     )
 except Exception as exc:
     st.error(f"Could not run the backtest: {exc}")
@@ -571,78 +800,159 @@ baseline = (
     and abs(float(cost) - BASELINE["cost"]) < 1e-9
     and int(lag) == BASELINE["lag"]
     and int(capital) == int(BASELINE["capital"])
+    and rebalance_weeks is None
 )
 
-params = {
-    "mtum_weight": int(mtum_weight),
-    "derisk": int(derisk),
-    "rerisk": int(rerisk),
-    "lookback": int(lookback),
-    "cost": float(cost),
-    "lag": int(lag),
-    "capital": float(capital),
-    "candle": candle,
-    "show_all_legs": bool(show_all_legs),
+equity = result["strategy"]["equity"]["Equity"]
+equity_curves = {
+    "strategy": equity,
+    "static": result["static"]["equity"]["Equity"],
+    "spy": result["spy"],
+    **{ticker.lower(): prices_data["close"][ticker].reindex(equity.index) for ticker in TICKERS},
 }
-payload = build_payload(result, prices_data, params, baseline)
+payload = build_payload(
+    result,
+    prices_data,
+    equity_curves,
+    drawdown_stop=derisk / 100.0,
+    recovery=rerisk / 100.0,
+)
+payload["priceOptionsRevision"] = st.session_state.get("price_options_revision", 0)
+last_close = equity.index[-1].date()
+
+selected_curves = st.session_state.get("selected_curves", list(DEFAULT_CURVES))
+show_strategy = "strategy" in selected_curves
+headline = clean_metrics(performance_metrics(equity, result["spy"], result["rf_daily"]))
+with np.errstate(invalid="ignore", divide="ignore"):
+    curve_metrics = {
+        key: (
+            headline
+            if key == "strategy"
+            else clean_metrics(
+                performance_metrics(equity_curves[key], result["spy"], result["rf_daily"])
+            )
+        )
+        for key in selected_curves
+    }
+curve_rolling = {key: payload["rolling"]["summary"][key] for key in selected_curves}
+final_values = {
+    key: float(capital) * equity_curves[key].iloc[-1] / equity_curves[key].iloc[0]
+    for key in selected_curves
+}
+baseline_result = None
+baseline_equity = None
+baseline_metrics = {}
+baseline_worst = None
+baseline_final_value = None
+if show_strategy and not baseline:
+    baseline_inputs = {key: value for key, value in BASELINE.items() if key != "rebalance_period"}
+    try:
+        baseline_result = run_scenario(prices_data["close"], **baseline_inputs, rebalance_weeks=None)
+    except (ValueError, np.linalg.LinAlgError):
+        pass  # The selected schedule can be viable on a history too short for the baseline.
+    if baseline_result is not None:
+        baseline_equity = baseline_result["strategy"]["equity"]["Equity"]
+        baseline_metrics = performance_metrics(
+            baseline_equity, baseline_result["spy"], baseline_result["rf_daily"]
+        )
+        baseline_worst = rolling_outcomes(
+            baseline_equity, baseline_result["spy"]
+        )["summary"].at["Worst", "Strategy"]
+        baseline_final_value = BASELINE["capital"] * baseline_equity.iloc[-1] / baseline_equity.iloc[0]
 
 # --------------------------------------------------------------------------- #
 # Header and chart
 # --------------------------------------------------------------------------- #
 st.markdown(
     f"""
-    <div class="topline">
-      <div><b>{GROUP_NAME.upper()}</b> · 2270 STRATEGY LAB · <b>MOMENTUM × LOW VOL</b></div>
-      <div><span class="badge {'base' if baseline else 'custom'}">
-        {'BASELINE' if baseline else 'CUSTOM SCENARIO'}
-      </span></div>
+    <div class="dashboard-header">
+      <div class="dashboard-title">
+        <h1>{APP_NAME}</h1>
+        <p>{GROUP_NAME} · MTUM and USMV · {pd.Timestamp(ml.FACTOR_START):%b %Y}–{last_close:%b %Y}</p>
+      </div>
+      <div class="scenario-summary">
+        <span class="scenario-state {'baseline' if baseline else 'custom'}">
+          {'Baseline' if baseline else 'Custom scenario'}
+        </span>
+        <p>{mtum_weight}% MTUM risk-on · {derisk}% stop · {rerisk}% re-risk · {lookback}m high</p>
+        <p>{schedule_label} · {cost:.0f} bps per side · t+{lag} close</p>
+      </div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-factor_chart(payload=payload, key="factor_chart")
+if last_close < pd.Timestamp(ml.FACTOR_LAST_CLOSE).date():
+    st.warning(f"Price history is available through {last_close:%d %B %Y}. Results use this shorter sample.")
 
-st.caption(
-    "Chart: **Growth** for cumulative performance · **Price & trades** for the selected ETF's "
-    "candles and its material buy/sell legs · **Weights** for the MTUM/USMV split · "
-    "**Drawdown stop** for the signal · **Drawdown** and **Rolling 24m** for risk. "
-    "Assumptions are in the sidebar."
+spy_metrics = curve_metrics.get("spy", {})
+with st.container(key="overview"):
+    if show_strategy:
+        growth_stat, risk_stat, sharpe_stat, value_stat = [col.container(gap=None) for col in st.columns(4)]
+        growth_stat.metric(
+            "CAGR, net",
+            format_metric(headline["CAGR"], ".2%"),
+            help="Compound annual growth rate after transaction costs.",
+            **spy_delta(headline["CAGR"], spy_metrics.get("CAGR"), "pp"),
+        )
+        show_baseline_delta(growth_stat, headline["CAGR"], baseline_metrics.get("CAGR"), "pp")
+        risk_stat.metric(
+            "Max drawdown",
+            format_metric(headline["MaxDrawdown"], ".2%"),
+            help=f"{headline['MaxDrawdownPeak']} to {headline['MaxDrawdownTrough']}.",
+            **spy_delta(headline["MaxDrawdown"], spy_metrics.get("MaxDrawdown"), "pp"),
+        )
+        show_baseline_delta(risk_stat, headline["MaxDrawdown"], baseline_metrics.get("MaxDrawdown"), "pp")
+        sharpe_stat.metric(
+            "Sharpe ratio",
+            format_metric(headline["Sharpe"], ".2f"),
+            help="Annualized excess return per unit of risk.",
+            **spy_delta(headline["Sharpe"], spy_metrics.get("Sharpe")),
+        )
+        show_baseline_delta(sharpe_stat, headline["Sharpe"], baseline_metrics.get("Sharpe"))
+        value_stat.metric(
+            "Final value",
+            f"${final_values['strategy']:,.0f}",
+            help=f"Portfolio value from ${capital:,.0f} starting capital.",
+            **spy_delta(final_values["strategy"], final_values.get("spy"), "$"),
+        )
+        show_baseline_delta(value_stat, final_values["strategy"], baseline_final_value, "$")
+
+factor_chart(
+    payload=payload,
+    selectedCurves=selected_curves,
+    default=selected_curves,
+    key="factor_chart",
+    on_change=save_curve_selection,
 )
 
-# --------------------------------------------------------------------------- #
-# KPI cards
-# --------------------------------------------------------------------------- #
-m = result["strategy"]["equity"]["Equity"]
-pm = result["static"]["equity"]["Equity"]
-metrics = ml.performance_metrics(m, result["spy"], result["rf_daily"])
-static_metrics = ml.performance_metrics(pm, result["spy"], result["rf_daily"])
-with np.errstate(invalid="ignore", divide="ignore"):
-    spy_metrics = ml.performance_metrics(result["spy"], result["spy"], result["rf_daily"])
-rolling = ml.rolling_outcomes(m, result["spy"])["summary"]
-rolling_static = ml.rolling_outcomes(pm, result["spy"])["summary"]
-tr = payload["tradeSummary"]
+with st.container():
+    if "mtum" in selected_curves or "usmv" in selected_curves:
+        st.caption("The ETF buy-and-hold comparisons use dividend-adjusted prices before trading costs.")
+    if show_strategy and result["targets"].index[0] > equity.index[0]:
+        first_trade = result["strategy"]["trades"]["ExecDate"].min()
+        st.caption(
+            f"The first eligible signal is {result['targets'].index[0]:%d %B %Y}. "
+            f"The first trade is {first_trade:%d %B %Y}. "
+            "The strategy holds cash until then."
+        )
 
+# --------------------------------------------------------------------------- #
+# Factor regressions
+# --------------------------------------------------------------------------- #
 # Alpha is the FF5 + momentum intercept. The Ken French files lag the price
 # sample by a month or two, so the regression sample is reported explicitly.
+factor_stats = {}
 factor_error = None
 try:
     factors = load_factors()
+    factor_stats = {
+        key: fm.ff5_momentum_regression(curve.pct_change(), factors)
+        for key, curve in equity_curves.items()
+        if key in selected_curves or key in ("strategy", "static")
+    }
 except Exception as exc:  # keep the page usable if the factor site is down
-    factors = None
     factor_error = str(exc)
-
-factor_stats = {}
-if factors is not None:
-    try:
-        factor_stats = {
-            "strategy": fm.ff5_momentum_regression(m.pct_change(), factors),
-            "static": fm.ff5_momentum_regression(pm.pct_change(), factors),
-        }
-    except Exception as exc:
-        factors = None
-        factor_error = str(exc)
-        factor_stats = {}
 
 if factor_stats:
     strategy_alpha = factor_stats["strategy"]
@@ -658,19 +968,24 @@ if factor_stats:
         else "not statistically significant"
     )
     alpha_kpi_label = "Alpha, FF5+MOM"
-    alpha_kpi_value = f"{strategy_alpha['alpha']:.2%}"
+    alpha_kpi_value = strategy_alpha["alpha"]
+    baseline_alpha = None
+    if baseline_equity is not None:
+        try:
+            baseline_alpha = fm.ff5_momentum_regression(baseline_equity.pct_change(), factors)["alpha"]
+        except (ValueError, np.linalg.LinAlgError):
+            pass  # Keep the comparison on the same alpha model.
     alpha_kpi_help = (
         f"Annualized FF5 + momentum intercept; t = {strategy_alpha['alpha_t']:.2f}, "
         f"{strategy_sig_text} at the 5% level. "
         f"Factor sample {strategy_alpha['start']} to {strategy_alpha['end']}."
     )
 else:
-    strategy_alpha = None
-    static_alpha = None
     alpha_kpi_label = "Alpha vs SPY (CAPM)"
-    alpha_kpi_value = f"{metrics['Alpha']:.2%}"
+    alpha_kpi_value = headline["Alpha"]
+    baseline_alpha = baseline_metrics.get("Alpha")
     alpha_kpi_help = (
-        f"Annualized CAPM intercept; t = {metrics['AlphaT']:.2f}. "
+        f"Annualized CAPM intercept, t = {format_metric(headline['AlphaT'], '.2f')}. "
         "The Fama-French factors were unavailable."
     )
 
@@ -707,326 +1022,328 @@ else:
     )
     alpha_reading_text = ""
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("CAGR, net", f"{metrics['CAGR']:.2%}", help="Compound annual growth rate after transaction costs.")
-c2.metric("Volatility", f"{metrics['Volatility']:.2%}", help="Annualized standard deviation of daily returns.")
-c3.metric("Sharpe ratio", f"{metrics['Sharpe']:.2f}", help="Excess return per unit of total risk, annualized.")
-c4.metric("Beta vs SPY", f"{metrics['Beta']:.2f}", help="Daily regression slope. Beta is NOT annualized.")
-
-c5, c6, c7, c8 = st.columns(4)
-c5.metric(alpha_kpi_label, alpha_kpi_value, help=alpha_kpi_help)
-c6.metric("IR vs SPY", f"{metrics['InformationRatio']:.2f}", help="Active return per unit of tracking error vs SPY.")
-c7.metric(
-    "Max drawdown",
-    f"{metrics['MaxDrawdown']:.2%}",
-    help=f"{metrics['MaxDrawdownPeak'].date()} to {metrics['MaxDrawdownTrough'].date()}.",
-)
-c8.metric("Worst 24 months", f"{rolling.loc['Worst', 'Strategy']:.2%}", help="Worst overlapping 24-month return in the sample.")
-
-final_s = float(capital) * payload["growth"]["final"]["strategy"]
-final_f = float(capital) * payload["growth"]["final"]["static"]
-final_b = float(capital) * payload["growth"]["final"]["spy"]
-st.caption(
-    f"Final value of \\${capital:,.0f}: **\\${final_s:,.0f}** · static mix: **\\${final_f:,.0f}** · "
-    f"SPY: **\\${final_b:,.0f}** · trades: {tr['Trades']} · rebalances: {tr['Rebalances']} · "
-    f"costs: \\${tr['TotalFees']:,.0f}"
-)
-
 # --------------------------------------------------------------------------- #
 # Tabs
 # --------------------------------------------------------------------------- #
-tab_perf, tab_risk, tab_trades, tab_method = st.tabs(
-    ["Performance", "Risk", "Trades & costs", "Method & disclosure"]
-)
+tab_perf, tab_risk, tab_trades, tab_method = st.tabs(["Performance", "Risk", "Trades & costs", "Methodology"])
 
 with tab_perf:
     st.subheader("Headline measures")
-    static_label = f"Static {int(mtum_weight)}/{100 - int(mtum_weight)}"
-    if factor_stats:
-        strategy_alpha_text = (
-            f"{factor_stats['strategy']['alpha']:.2%} "
-            f"(t {factor_stats['strategy']['alpha_t']:.2f})"
-        )
-        static_alpha_text = (
-            f"{factor_stats['static']['alpha']:.2%} "
-            f"(t {factor_stats['static']['alpha_t']:.2f})"
-        )
-        alpha_row_label = "Alpha, FF5 + momentum (annualized)"
-    else:
-        strategy_alpha_text = f"{metrics['Alpha']:.2%} (t {metrics['AlphaT']:.2f})"
-        static_alpha_text = (
-            f"{static_metrics['Alpha']:.2%} (t {static_metrics['AlphaT']:.2f})"
-        )
-        alpha_row_label = "Alpha vs SPY (CAPM fallback)"
-    perf = pd.DataFrame(
-        {
-            "Strategy": [
-                f"{metrics['CAGR']:.2%}",
-                f"{metrics['ArithmeticReturn']:.2%}",
-                f"{metrics['Volatility']:.2%}",
-                f"{metrics['Sharpe']:.2f}",
-                f"{metrics['Beta']:.2f}",
-                strategy_alpha_text,
-                f"{metrics['InformationRatio']:.2f}",
-                f"{metrics['TrackingError']:.2%}",
-                f"{metrics['MaxDrawdown']:.2%}",
-                f"{rolling.loc['Worst', 'Strategy']:.2%}",
-            ],
-            static_label: [
-                f"{static_metrics['CAGR']:.2%}",
-                f"{static_metrics['ArithmeticReturn']:.2%}",
-                f"{static_metrics['Volatility']:.2%}",
-                f"{static_metrics['Sharpe']:.2f}",
-                f"{static_metrics['Beta']:.2f}",
-                static_alpha_text,
-                f"{static_metrics['InformationRatio']:.2f}",
-                f"{static_metrics['TrackingError']:.2%}",
-                f"{static_metrics['MaxDrawdown']:.2%}",
-                f"{rolling_static.loc['Worst', 'Strategy']:.2%}",
-            ],
-            "SPY": [
-                f"{spy_metrics['CAGR']:.2%}",
-                f"{spy_metrics['ArithmeticReturn']:.2%}",
-                f"{spy_metrics['Volatility']:.2%}",
-                f"{spy_metrics['Sharpe']:.2f}",
-                "1.00",
-                "-",
-                "-",
-                "-",
-                f"{spy_metrics['MaxDrawdown']:.2%}",
-                f"{rolling.loc['Worst', 'Benchmark']:.2%}",
-            ],
-        },
-        index=[
-            "CAGR, net",
-            "Average annual return (arithmetic)",
-            "Volatility",
-            "Sharpe",
-            "Beta vs SPY (not annualized)",
-            alpha_row_label,
-            "Information ratio vs SPY",
-            "Tracking error vs SPY",
-            "Maximum drawdown",
-            "Worst 24-month return",
-        ],
-    )
-    st.dataframe(perf, width="stretch")
+    if show_strategy:
+        strategy_worst = curve_rolling["strategy"]["Worst"]
+        spy_worst = curve_rolling.get("spy", {}).get("Worst")
+        with st.container(key="performance-metrics"):
+            c1, c2, c3, c4, c5 = [col.container(gap=None) for col in st.columns(5)]
+            c1.metric(
+                "Volatility",
+                format_metric(headline["Volatility"], ".2%"),
+                help="Annualized standard deviation of daily returns.",
+                **spy_delta(headline["Volatility"], spy_metrics.get("Volatility"), "pp", lower_is_better=True),
+            )
+            show_baseline_delta(
+                c1, headline["Volatility"], baseline_metrics.get("Volatility"), "pp", lower_is_better=True
+            )
+            c2.metric("Beta vs SPY", format_metric(headline["Beta"], ".2f"), help="Daily regression slope.")
+            show_baseline_delta(c2, headline["Beta"], baseline_metrics.get("Beta"), directional_only=True)
+            c3.metric(alpha_kpi_label, format_metric(alpha_kpi_value, ".2%"), help=alpha_kpi_help)
+            show_baseline_delta(c3, alpha_kpi_value, baseline_alpha, "pp")
+            c4.metric(
+                "IR vs SPY",
+                format_metric(headline["InformationRatio"], ".2f"),
+                help="Active return per unit of tracking error vs SPY.",
+            )
+            show_baseline_delta(c4, headline["InformationRatio"], baseline_metrics.get("InformationRatio"))
+            c5.metric(
+                "Worst 24 months",
+                format_metric(strategy_worst, ".2%"),
+                help="Worst overlapping 24-month return in the sample.",
+                **spy_delta(strategy_worst, spy_worst, "pp"),
+            )
+            show_baseline_delta(c5, strategy_worst, baseline_worst, "pp")
 
-    if factor_stats:
-        st.subheader("Factor exposures")
-        loadings = {}
-        for key in fm.FACTOR_COLUMNS:
-            loadings[fm.FACTOR_LABELS[key]] = [
-                f"{factor_stats['strategy']['betas'][key]:+.2f} "
-                f"(t {factor_stats['strategy']['t_stats'][key]:+.1f})",
-                f"{factor_stats['static']['betas'][key]:+.2f} "
-                f"(t {factor_stats['static']['t_stats'][key]:+.1f})",
+    if selected_curves:
+        alpha_text = {}
+        perf_columns = {}
+        static_label = f"Static {int(mtum_weight)}/{100 - int(mtum_weight)}"
+        for key, measures in curve_metrics.items():
+            if factor_stats:
+                alpha = factor_stats[key]["alpha"]
+                alpha_t = factor_stats[key]["alpha_t"]
+            else:
+                alpha = measures["Alpha"] if key != "spy" else None
+                alpha_t = measures["AlphaT"]
+            alpha_text[key] = (
+                f"{format_metric(alpha, '.2%')} (t {format_metric(alpha_t, '.2f')})"
+                if alpha is not None else "—"
+            )
+            label = static_label if key == "static" else CURVE_LABELS[key]
+            perf_columns[label] = [
+                format_metric(measures["CAGR"], ".2%"),
+                format_metric(measures["ArithmeticReturn"], ".2%"),
+                format_metric(measures["Volatility"], ".2%"),
+                format_metric(measures["Sharpe"], ".2f"),
+                format_metric(measures["Beta"], ".2f"),
+                alpha_text[key],
+                format_metric(measures["InformationRatio"], ".2f"),
+                format_metric(measures["TrackingError"], ".2%") if key != "spy" else "—",
+                format_metric(measures["MaxDrawdown"], ".2%"),
+                format_metric(curve_rolling[key]["Worst"], ".2%"),
+                "$" + format(final_values[key], ",.0f"),
             ]
-        loadings["Alpha, annualized"] = [strategy_alpha_text, static_alpha_text]
-        loadings["R²"] = [
-            f"{factor_stats['strategy']['r2']:.3f}",
-            f"{factor_stats['static']['r2']:.3f}",
-        ]
-        loadings["Observations"] = [
-            f"{factor_stats['strategy']['n']:,}",
-            f"{factor_stats['static']['n']:,}",
-        ]
-        exposure = pd.DataFrame(loadings, index=["Strategy", "Static mix"]).T
-        st.dataframe(exposure, width="stretch")
-        st.caption(
-            "Daily excess returns regressed on the Fama-French five factors plus momentum. "
-            "Alpha is the annualized intercept; t-statistics are in parentheses. Betas are "
-            f"not annualized. The factor files end {factor_stats['strategy']['end']}, so the "
-            f"regression sample is {factor_stats['strategy']['start']} to "
-            f"{factor_stats['strategy']['end']}, shorter than the price sample. An alpha near "
-            "zero means the return is explained by factor exposure, not by the intercept. "
-            f"The strategy alpha is {strategy_sig_text} at the 5% level."
+        perf = pd.DataFrame(
+            perf_columns,
+            index=[
+                "CAGR",
+                "Average annual return (arithmetic)",
+                "Volatility",
+                "Sharpe",
+                "Beta vs SPY (daily slope)",
+                "Alpha, FF5 + momentum (annualized)" if factor_stats else "Alpha vs SPY (CAPM fallback)",
+                "Information ratio vs SPY",
+                "Tracking error vs SPY",
+                "Maximum drawdown",
+                "Worst 24-month return",
+                "Final value",
+            ],
+        )
+        st.dataframe(perf, width="stretch")
+        st.caption(f"Final values use {capital:,.0f} USD of starting capital.")
+
+        if factor_stats:
+            st.subheader("Factor exposures")
+            exposure_columns = {}
+            for key in selected_curves:
+                stats = factor_stats[key]
+                exposure_columns[CURVE_LABELS[key]] = [
+                    f"{stats['betas'][factor]:+.2f} (t {stats['t_stats'][factor]:+.1f})"
+                    for factor in fm.FACTOR_COLUMNS
+                ] + [alpha_text[key], f"{stats['r2']:.3f}", f"{stats['n']:,}"]
+            exposure = pd.DataFrame(
+                exposure_columns,
+                index=[fm.FACTOR_LABELS[key] for key in fm.FACTOR_COLUMNS]
+                + ["Alpha, annualized", "R²", "Observations"],
+            )
+            st.dataframe(exposure, width="stretch")
+            sample = factor_stats[selected_curves[0]]
+            st.caption(
+                "Daily excess returns regressed on the Fama-French five factors plus momentum. "
+                "Alpha is annualized and t-statistics are in parentheses. "
+                f"The factor sample runs from {sample['start']} to {sample['end']}."
+            )
+
+        st.subheader("Calendar-year returns")
+        cal = calendar_returns(equity_curves)[selected_curves]
+        if not cal.empty:
+            st.dataframe(cal.rename(columns=CURVE_LABELS).style.format("{:.2%}"), width="stretch")
+            st.caption(f"The {last_close.year} return runs through {last_close:%d %B}.")
+        else:
+            st.info("Calendar-year returns need prices spanning two calendar years.")
+    else:
+        st.info("Select an equity curve to see headline measures.")
+
+    if show_strategy:
+        st.subheader("Current allocation and rule state")
+        current = result["strategy"]["weights"].iloc[-1]
+        target = result["targets"].iloc[-1]
+        allocation = pd.DataFrame({"Target": target, "Current (drifted)": current})
+        st.dataframe(allocation.style.format("{:.2%}"), width="stretch")
+        st.caption("Target shows the current regime's weights. Current shows the end-of-sample mix after drift.")
+
+    if show_strategy and "static" in selected_curves:
+        st.subheader("Strategy vs static mix")
+        metrics = curve_metrics["strategy"]
+        static_metrics = curve_metrics["static"]
+        mix = static_mix_stats(result)
+        baseline_mix = static_mix_stats(baseline_result) if baseline_result is not None else {}
+        average_run = mix["average_run"]
+        average_months = average_run
+        if rebalance_weeks is not None and average_run is not None:
+            average_months = average_run * rebalance_weeks * 12 / 52
+        ir_static = (
+            format_metric(mix["information_ratio"], ".2f")
+            if mix["information_ratio"] is not None
+            else "— (zero tracking error)"
+        )
+        counts = result["state"].value_counts()
+        average_weight_gap = float(
+            (result["strategy"]["weights"] - result["static"]["weights"]).abs().sum(axis=1).mean()
         )
 
-    st.subheader("Calendar-year returns")
-    cal = pd.DataFrame(payload["calendar"]).set_index("year").rename(
-        columns={"strategy": "Strategy", "static": "Static mix", "spy": "SPY"}
-    )
-    st.dataframe(
-        cal.style.format({"Strategy": "{:.2%}", "Static mix": "{:.2%}", "SPY": "{:.2%}"}),
-        width="stretch",
-    )
-    st.caption("2026 is year-to-date through 27 November; earlier years are full calendar years.")
+        comparisons = {}
+        for label, key, spec in (
+            ("CAGR, net", "CAGR", ".2%"),
+            ("Volatility", "Volatility", ".2%"),
+            ("Sharpe", "Sharpe", ".2f"),
+            ("Maximum drawdown", "MaxDrawdown", ".2%"),
+        ):
+            strategy_value = metrics[key]
+            static_value = static_metrics[key]
+            difference = (
+                strategy_value - static_value
+                if strategy_value is not None and static_value is not None
+                else None
+            )
+            comparisons[label] = [
+                format_metric(strategy_value, spec),
+                format_metric(static_value, spec),
+                format_metric(difference, "+" + spec),
+            ]
+        compare = pd.DataFrame.from_dict(
+            comparisons, orient="index", columns=["Strategy", "Static mix", "Difference"]
+        )
+        st.dataframe(compare, width="stretch")
 
-    st.subheader("Current allocation and rule state")
-    current = result["strategy"]["weights"].iloc[-1]
-    target = result["targets"].iloc[-1]
-    allocation = pd.DataFrame({"Target": target, "Current (drifted)": current})
-    st.dataframe(allocation.style.format("{:.2%}"), width="stretch")
-    st.caption(
-        "Target is the current regime's weights; Current is the end-of-sample mix after drift. "
-        f"The static mix is {int(mtum_weight)}/{100 - int(mtum_weight)} every month."
-    )
-
-    st.subheader("Strategy vs static mix")
-    strategy_returns = m.pct_change().dropna()
-    static_returns = pm.pct_change().dropna()
-    active_returns = strategy_returns - static_returns
-    correlation = strategy_returns.corr(static_returns)
-    tracking_error = active_returns.std(ddof=1) * np.sqrt(252)
-    ir_static = (
-        active_returns.mean() / active_returns.std(ddof=1) * np.sqrt(252)
-        if active_returns.std(ddof=1) > 0
-        else np.nan
-    )
-    state = result["state"]
-    switches = int((state != state.shift()).sum() - 1)
-    average_run = len(state) / max(switches, 1)
-    counts = state.value_counts()
-    average_weight_gap = float(
-        (result["strategy"]["weights"] - result["static"]["weights"]).abs().sum(axis=1).mean()
-    )
-
-    compare = pd.DataFrame(
-        {
-            "Strategy": [
-                f"{metrics['CAGR']:.2%}",
-                f"{metrics['Volatility']:.2%}",
-                f"{metrics['Sharpe']:.2f}",
-                f"{metrics['MaxDrawdown']:.2%}",
-            ],
-            "Static mix": [
-                f"{static_metrics['CAGR']:.2%}",
-                f"{static_metrics['Volatility']:.2%}",
-                f"{static_metrics['Sharpe']:.2f}",
-                f"{static_metrics['MaxDrawdown']:.2%}",
-            ],
-            "Difference": [
-                f"{metrics['CAGR'] - static_metrics['CAGR']:+.2%}",
-                f"{metrics['Volatility'] - static_metrics['Volatility']:+.2%}",
-                f"{metrics['Sharpe'] - static_metrics['Sharpe']:+.2f}",
-                f"{metrics['MaxDrawdown'] - static_metrics['MaxDrawdown']:+.2%}",
-            ],
-        },
-        index=["CAGR, net", "Volatility", "Sharpe", "Maximum drawdown"],
-    )
-    st.dataframe(compare, width="stretch")
-
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Daily return correlation", f"{correlation:.2f}")
-    c2.metric("Tracking error vs static", f"{tracking_error:.2%}")
-    c3.metric("Regime switches", switches)
-    c4.metric("Average regime", f"{average_run:.1f} months")
-    st.caption(
-        f"Months risk-on / risk-off: **{int(counts.get(1, 0))} / {int(counts.get(0, 0))}** · "
-        f"average absolute weight difference: **{average_weight_gap:.1%}** · "
-        f"information ratio vs static mix: **{ir_static:.2f}**."
-    )
-    st.caption(
-        "The static mix holds the same weights every month. The strategy changes the target only "
-        "when the drawdown stop or the recovery threshold fires. A high tracking error means the "
-        "timing is active; it is not automatically additive."
-    )
+        c1, c2, c3, c4 = [col.container(gap=None) for col in st.columns(4)]
+        c1.metric("Daily return correlation", format_metric(mix["correlation"], ".2f"))
+        show_baseline_delta(c1, mix["correlation"], baseline_mix.get("correlation"), directional_only=True)
+        c2.metric("Tracking error vs static", format_metric(mix["tracking_error"], ".2%"))
+        show_baseline_delta(c2, mix["tracking_error"], baseline_mix.get("tracking_error"), "pp", directional_only=True)
+        c3.metric("Regime switches", mix["switches"])
+        show_baseline_delta(c3, mix["switches"], baseline_mix.get("switches"), precision=0, directional_only=True)
+        average_run_text = f"{average_run:.1f} {regime_unit}" if average_run is not None else "—"
+        c4.metric("Average regime", average_run_text)
+        show_baseline_delta(
+            c4, average_months, baseline_mix.get("average_run"), "months", precision=1, directional_only=True
+        )
+        if rebalance_weeks is not None and baseline_mix.get("average_run") is not None:
+            c4.caption("Weekly checks are converted to months for the baseline comparison.")
+        st.caption(
+            f"{regime_unit.capitalize()} risk-on / risk-off: **{int(counts.get(1, 0))} / {int(counts.get(0, 0))}** · "
+            f"average absolute weight difference: **{average_weight_gap:.1%}** · "
+            f"information ratio vs static mix: **{ir_static}**."
+        )
+        st.caption(
+            "The static mix targets the same weights at each rebalance. The strategy changes its target only "
+            "when the drawdown stop or the recovery threshold fires. A high tracking error means the "
+            "timing is active; it is not automatically additive."
+        )
 
 with tab_risk:
-    st.subheader("Overlapping 24-month outcomes")
-    risk = pd.DataFrame(
-        {
-            "Strategy": [
-                f"{rolling.loc['Worst', 'Strategy']:.2%}",
-                f"{rolling.loc['Median', 'Strategy']:.2%}",
-                f"{rolling.loc['Best', 'Strategy']:.2%}",
-                f"{rolling.loc['% Positive', 'Strategy']:.1%}",
-            ],
-            "Static mix": [
-                f"{rolling_static.loc['Worst', 'Strategy']:.2%}",
-                f"{rolling_static.loc['Median', 'Strategy']:.2%}",
-                f"{rolling_static.loc['Best', 'Strategy']:.2%}",
-                f"{rolling_static.loc['% Positive', 'Strategy']:.1%}",
-            ],
-            "SPY": [
-                f"{rolling.loc['Worst', 'Benchmark']:.2%}",
-                f"{rolling.loc['Median', 'Benchmark']:.2%}",
-                f"{rolling.loc['Best', 'Benchmark']:.2%}",
-                f"{rolling.loc['% Positive', 'Benchmark']:.1%}",
-            ],
-        },
-        index=["Worst", "Median", "Best", "% positive"],
-    )
-    st.dataframe(risk, width="stretch")
-    st.caption(f"{int(rolling.loc['Windows', 'Strategy']):,} overlapping windows; they are not independent observations.")
+    if selected_curves:
+        st.subheader("Overlapping 24-month outcomes")
+        window_count = payload["rolling"]["summary"]["windows"]
+        if window_count:
+            outcome_rows = ["Worst", "Median", "Best", "% Positive"]
+            risk = pd.DataFrame(
+                {
+                    CURVE_LABELS[key]: [
+                        format_metric(values[row], ".1%" if row == "% Positive" else ".2%")
+                        for row in outcome_rows
+                    ]
+                    for key, values in curve_rolling.items()
+                },
+                index=outcome_rows,
+            )
+            st.dataframe(risk, width="stretch")
+            st.caption(f"{window_count:,} overlapping windows, which share many of the same observations.")
+        else:
+            st.info("24-month returns need at least 505 trading closes.")
 
-    st.subheader("Drawdown and recovery")
-    dd = m / m.cummax() - 1.0
-    trough = dd.idxmin()
-    peak = m.loc[:trough].idxmax()
-    st.write(
-        f"Maximum drawdown **{dd.min():.2%}**, from **{peak.date()}** to **{trough.date()}**. "
-        f"The static mix's maximum drawdown was **{static_metrics['MaxDrawdown']:.2%}**, and "
-        f"SPY's was **{payload['drawdown']['max']['spy']:.2%}**."
-    )
+        st.subheader("Drawdown and recovery")
+        drawdowns = pd.DataFrame(
+            {
+                CURVE_LABELS[key]: [
+                    format_metric(measures["MaxDrawdown"], ".2%"),
+                    measures["MaxDrawdownPeak"],
+                    measures["MaxDrawdownTrough"],
+                ]
+                for key, measures in curve_metrics.items()
+            },
+            index=["Maximum drawdown", "Peak", "Trough"],
+        )
+        st.dataframe(drawdowns, width="stretch")
+    else:
+        st.info("Select an equity curve to see risk measures.")
 
-    st.subheader("Drawdown-stop history")
-    signal_state = result["state"]
-    signal_dd = result["drawdown"]
-    risk_on = int((signal_state == 1).sum())
-    risk_off = int((signal_state == 0).sum())
-    regime_table = pd.DataFrame(
-        {
-            "Months": [risk_on, risk_off],
-            "Share": [risk_on / len(signal_state), risk_off / len(signal_state)],
-        },
-        index=["Risk-on", "Risk-off"],
-    )
-    st.dataframe(regime_table.style.format({"Share": "{:.1%}"}), width="stretch")
-    st.caption(
-        f"The latest MTUM drawdown is **{signal_dd.iloc[-1]:.2%}** from its trailing high; "
-        f"the state is **{'Risk-on' if int(signal_state.iloc[-1]) == 1 else 'Risk-off'}**. "
-        f"The stop is **{int(derisk)}%**, and the re-risk threshold is **{int(rerisk)}%**."
-    )
+    if show_strategy:
+        st.subheader("Drawdown-stop history")
+        signal_state = result["state"]
+        signal_dd = result["drawdown"]
+        risk_on = int((signal_state == 1).sum())
+        risk_off = int((signal_state == 0).sum())
+        regime_table = pd.DataFrame(
+            {
+                regime_unit.capitalize(): [risk_on, risk_off],
+                "Share": [risk_on / len(signal_state), risk_off / len(signal_state)],
+            },
+            index=["Risk-on", "Risk-off"],
+        )
+        st.dataframe(regime_table.style.format({"Share": "{:.1%}"}), width="stretch")
+        st.caption(
+            f"At the latest signal on {signal_dd.index[-1]:%d %B %Y}, MTUM stood "
+            f"**{signal_dd.iloc[-1]:.2%}** from its trailing high. "
+            f"The state was **{'Risk-on' if int(signal_state.iloc[-1]) == 1 else 'Risk-off'}**. "
+            f"The stop is **{int(derisk)}%**, and the re-risk threshold is **{int(rerisk)}%**."
+        )
 
-    changes = signal_state[signal_state != signal_state.shift()]
-    switch_rows = [
-        {
-            "Date": d.date(),
-            "State": "Risk-on" if int(value) == 1 else "Risk-off",
-            "MTUM drawdown": f"{signal_dd.loc[d]:.2%}",
-        }
-        for d, value in changes.items()
-    ]
-    st.dataframe(pd.DataFrame(switch_rows), hide_index=True, width="stretch")
-    st.caption(
-        "The stop reacts after the month-end close; it is not an intraday stop. The 2020 COVID "
-        "crash shows the limitation: the rule de-risked at the end of March, after the drawdown, "
-        "and then missed part of the April rebound."
-    )
+        changes = signal_state[signal_state != signal_state.shift()]
+        switch_rows = [
+            {
+                "Date": d.date(),
+                "State": "Risk-on" if int(value) == 1 else "Risk-off",
+                "MTUM drawdown": f"{signal_dd.loc[d]:.2%}",
+            }
+            for d, value in changes.items()
+        ]
+        st.dataframe(pd.DataFrame(switch_rows), hide_index=True, width="stretch")
+        st.caption(
+            "The rule uses scheduled closes and orders follow the execution lag. "
+            "The portfolio can suffer larger drawdowns between checks because both sleeves hold equities."
+        )
 
 with tab_trades:
     st.subheader("Trade log")
-    trades = result["strategy"]["trades"].copy()
+    trades = result["strategy"]["trades"]
+    trade_totals = trade_summary(trades, equity)
+    with st.container(key="trade-stats"):
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(":material/swap_horiz: Trades", trade_totals["Trades"])
+        c2.metric(":material/balance: Rebalances", trade_totals["Rebalances"])
+        c3.metric(":material/repeat: One-way turnover", f"{trade_totals['Turnover']:.2f}x/yr")
+        c4.metric(":material/payments: Cost drag, total", f"{trade_totals['CostDrag']:.2%}")
+    st.caption(
+        f"Total costs were **\\${trade_totals['TotalFees']:,.0f}** on **\\${capital:,.0f}** of initial capital. "
+        f"The average ticket was **\\${trade_totals['AverageTrade']:,.0f}**; the static mix is charged the same "
+        "cost assumption at each scheduled rebalance."
+    )
+
     if trades.empty:
         st.info("No trades in this scenario.")
     else:
-        show = trades.copy()
+        show = trades[["SignalDate", "ExecDate", "Ticker", "Action", "Price", "Notional", "Fee"]].copy()
         show["SignalDate"] = pd.to_datetime(show["SignalDate"]).dt.date
         show["ExecDate"] = pd.to_datetime(show["ExecDate"]).dt.date
+        show["Action"] = show["Action"].str.title()
+        action_colors = {"Buy": "color: #197653", "Sell": "color: #a83f37"}
+        trade_log = show.style.map(action_colors.get, subset=["Action"]).format(
+            {column: "${:,.2f}" for column in ("Price", "Notional", "Fee")}
+        )
         st.dataframe(
-            show[["SignalDate", "ExecDate", "Ticker", "Action", "Price", "Notional", "Fee"]]
-            .style.format({"Price": "{:.2f}", "Notional": "{:,.2f}", "Fee": "{:,.2f}"}),
+            trade_log,
+            column_config={
+                "SignalDate": "Signal Date",
+                "ExecDate": "Execution Date",
+                "Price": "Price (USD/share)",
+                "Notional": "Notional (USD)",
+                "Fee": "Fee (USD)",
+            },
             width="stretch",
             hide_index=True,
         )
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Trades", tr["Trades"])
-    c2.metric("Rebalances", tr["Rebalances"])
-    c3.metric("One-way turnover", f"{tr['Turnover']:.2f}x/yr")
-    c4.metric("Cost drag, total", f"{tr['CostDrag']:.2%}")
-    st.caption(
-        f"Total costs were **\\${tr['TotalFees']:,.0f}** on **\\${capital:,.0f}** of initial capital. "
-        f"The average ticket was **\\${tr['AverageTrade']:,.0f}**; the static mix is charged the same "
-        "cost assumption at its monthly rebalance."
-    )
-
     st.subheader("Cost, lookback and stop sensitivity")
-    run_sensitivity = st.checkbox("Run sensitivity tables", value=False)
-    if run_sensitivity:
+    show_sensitivity = st.session_state.get("show_sensitivity", False)
+    with st.container(key="sensitivity-action"):
+        st.button(
+            "Hide sensitivity analysis" if show_sensitivity else "Run sensitivity analysis",
+            type="primary",
+            key="sensitivity-toggle",
+            on_click=st.session_state.update,
+            kwargs={"show_sensitivity": not show_sensitivity},
+        )
+    if show_sensitivity:
         sens = sensitivity(
+            prices_data["close"],
             int(mtum_weight),
             int(derisk),
             int(rerisk),
@@ -1034,55 +1351,44 @@ with tab_trades:
             float(cost),
             int(lag),
             float(capital),
+            rebalance_weeks,
         )
-        cost_rows = [
-            {
-                "Cost (bps/side)": item["label"],
-                "CAGR": f"{item['cagr']:.2%}",
-                "Sharpe": f"{item['sharpe']:.2f}",
-                "Max DD": f"{item['maxdd']:.2%}",
-            }
-            for item in sens["cost"]
-        ]
-        lookback_rows = [
-            {
-                "Lookback (months)": item["label"],
-                "CAGR": f"{item['cagr']:.2%}",
-                "Sharpe": f"{item['sharpe']:.2f}",
-                "Max DD": f"{item['maxdd']:.2%}",
-            }
-            for item in sens["lookback"]
-        ]
-        stop_rows = [
-            {
-                "Stop (recovery = half)": item["label"],
-                "CAGR": f"{item['cagr']:.2%}",
-                "Sharpe": f"{item['sharpe']:.2f}",
-                "Max DD": f"{item['maxdd']:.2%}",
-            }
-            for item in sens["stop"]
-        ]
-        st.dataframe(pd.DataFrame(cost_rows).set_index("Cost (bps/side)"), width="stretch")
-        st.dataframe(pd.DataFrame(lookback_rows).set_index("Lookback (months)"), width="stretch")
-        st.dataframe(
-            pd.DataFrame(stop_rows).set_index("Stop (recovery = half)"),
-            width="stretch",
-        )
-    else:
-        st.caption(
-            "Tick the box to recompute the cost, lookback and stop grids. "
-            "The main scenario is unchanged."
-        )
+        st.caption("Green is better and red is worse versus the current scenario. A smaller drawdown is better.")
+        measures = {
+            "CAGR": ("cagr", headline["CAGR"], ".2%"),
+            "Sharpe": ("sharpe", headline["Sharpe"], ".2f"),
+            "Max DD": ("maxdd", headline["MaxDrawdown"], ".2%"),
+        }
+        for key, label in [
+            ("cost", "Cost (bps/side)"),
+            ("lookback", "Lookback (months)"),
+            ("stop", "Stop (recovery = half)"),
+        ]:
+            rows = sens[key]
+            table = pd.DataFrame(
+                {name: [item.get(field) for item in rows] for name, (field, _, _) in measures.items()},
+                index=pd.Index([item["label"] for item in rows], name=label),
+                dtype=float,
+            ).replace([np.inf, -np.inf], np.nan)
+            if any("error" in item for item in rows):
+                table["Status"] = [item.get("error", "") for item in rows]
+            styled = table.style.format(
+                {name: "{:" + spec + "}" for name, (_, _, spec) in measures.items()}, na_rep="—"
+            )
+            for name, (_, reference, spec) in measures.items():
+                styled.map(style_sensitivity_value, subset=[name], reference=reference, spec=spec)
+            st.dataframe(styled, width="stretch")
 
 with tab_method:
     st.subheader("The rule")
     st.write(
-        "At each month-end, compute MTUM's drawdown from its trailing high. If the strategy is "
+        "At each scheduled check, compare MTUM's close with the highest of its recent completed "
+        "month-end closes. If the strategy is "
         "risk-on and the drawdown is at or below the stop, switch to risk-off. If it is risk-off "
         "and the drawdown recovers to the re-risk threshold or better, switch back to risk-on. "
         "Otherwise hold the current state. The default is 70% MTUM / 30% USMV when risk-on, "
         "30% MTUM / 70% USMV when risk-off, a 10% stop and a 5% recovery. The hysteresis means a "
-        "drawdown between -10% and -5% holds the prior state rather than switching every month."
+        "drawdown between -10% and -5% holds the prior state."
     )
     st.markdown(
         "**Why the stop is on the factor's own price:** it does not forecast a macro regime. It "
@@ -1091,9 +1397,11 @@ with tab_method:
         "at the start of a fast crash and can whipsaw at a V-shaped bottom."
     )
     st.markdown(
-        "**Execution:** the signal uses the month-end adjusted close; the order executes at the "
-        f"close of the t+{BASELINE['lag']} U.S. trading session. No future price or signal is used. "
-        "The static comparator holds the same risk-on weights every month and pays the same costs."
+        "**Execution.** The baseline checks at calendar month-end. Intervals in weeks use the last "
+        "trading close of each scheduled Friday-ending week and the month-end high known by that date. "
+        "The weekly cadence is anchored to the first Friday on or after the stated sample start. "
+        f"The baseline executes at the close of the t+{BASELINE['lag']} U.S. trading session after the signal. "
+        "The static comparator uses the selected schedule and pays the same costs."
     )
     st.markdown(
         f"""
@@ -1135,6 +1443,6 @@ with tab_method:
     )
 
 st.caption(
-    f"{GROUP_NAME} · Momentum × Low Vol · Data: Yahoo Finance · "
+    f"{GROUP_NAME} · {APP_NAME} · Data: Yahoo Finance · "
     "Charting: TradingView Lightweight Charts · Historical simulation, not investment advice."
 )

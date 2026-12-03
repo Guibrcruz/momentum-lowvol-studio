@@ -59,6 +59,28 @@ def test_targets_swap_and_sum_to_one():
     assert len(drawdown) == len(state)
 
 
+def test_weekly_closes_use_the_last_session_of_completed_weeks():
+    index = pd.bdate_range("2020-04-06", "2020-04-20").drop(pd.Timestamp("2020-04-10"))
+    prices = pd.Series(np.arange(len(index), dtype=float), index=index)
+
+    signals = ml.weekly_signal_closes(prices, 1)
+
+    expected_dates = pd.to_datetime(["2020-04-09", "2020-04-17"])
+    pd.testing.assert_series_equal(signals, prices.loc[expected_dates])
+
+
+def test_weekly_checks_use_known_month_end_high_and_inclusive_thresholds():
+    months = pd.date_range("2020-01-31", periods=8, freq="ME")
+    monthly = pd.Series([200, 100, 100, 100, 100, 100, 100, 140], index=months)
+    weeks = pd.to_datetime(["2020-08-07", "2020-08-14", "2020-08-21", "2020-08-28", "2020-09-04"])
+    weekly = pd.Series([92, 90, 92, 95, 120], index=weeks)
+
+    state, drawdown = ml.drawdown_states(monthly, signal_close=weekly)
+
+    assert state.tolist() == [1, 0, 0, 1, 0]
+    np.testing.assert_allclose(drawdown, [-0.08, -0.10, -0.08, -0.05, 120 / 140 - 1])
+
+
 def test_ff5_momentum_regression_recovers_loadings():
     rng = np.random.default_rng(7)
     index = pd.bdate_range("2020-01-02", periods=500)
@@ -130,6 +152,8 @@ if __name__ == "__main__":
     test_drawdown_hysteresis()
     test_hysteresis_holds_between_thresholds()
     test_targets_swap_and_sum_to_one()
+    test_weekly_closes_use_the_last_session_of_completed_weeks()
+    test_weekly_checks_use_known_month_end_high_and_inclusive_thresholds()
     test_ff5_momentum_regression_recovers_loadings()
     test_regression_accepts_equity_frame()
     test_invalid_recovery_is_rejected()

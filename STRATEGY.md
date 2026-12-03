@@ -61,7 +61,7 @@ in a broad selloff.
 ## Rebalance and execution
 
 - **Signal:** last trading day of each month, using the adjusted close.
-- **Execution:** close of the second U.S. trading session after month-end (t+2).
+- **Execution:** close of the second U.S. trading session after the signal (t+2).
 - **Holding period:** until the next monthly signal; weights drift in between.
 - **No intra-month trading.**
 - **No look-ahead:** the signal uses data available at the month-end close and
@@ -73,7 +73,7 @@ in a broad selloff.
 - **5 bps per side** on traded notional, covering commission, spread and
   slippage. The static comparator pays the same rate.
 - Gross and net results are both available in the dashboard.
-- The baseline costs about **$994** on $100,000 over the full sample.
+- The baseline costs about **$1,014** on $100,000 over the full sample.
 - Sensitivity: 0, 5, 10, 20 and 30 bps per side in the Trades & costs tab.
 
 ## Benchmark
@@ -112,16 +112,16 @@ in a broad selloff.
 
 | Measure | Strategy | Static 70/30 | SPY |
 |---|---:|---:|---:|
-| CAGR, net | 13.39% | 12.61% | 13.09% |
-| Volatility | 17.45% | 17.97% | 17.21% |
+| CAGR, net | 13.40% | 12.61% | 13.09% |
+| Volatility | 17.46% | 17.97% | 17.21% |
 | Sharpe | 0.70 | 0.65 | 0.69 |
 | Beta vs SPY | 0.94 | 0.96 | 1.00 |
-| FF5 + momentum alpha | −0.07% (t −0.05) | −0.01% (t −0.00) | — |
+| FF5 + momentum alpha | −0.07% (t −0.05) | −0.00% (t −0.00) | — |
 | Maximum drawdown | −33.77% | −33.77% | −33.72% |
-| Worst rolling 24 months | −18.73% | −20.50% | −14.24% |
-| Final value of $100,000 | $504,907 | $461,702 | $487,948 |
+| Worst rolling 24 months | −18.89% | −20.48% | −14.24% |
+| Final value of $100,000 | $505,269 | $461,829 | $487,948 |
 
-2026 year to date through 27 November: strategy **+14.72%**, static **+5.20%**,
+2026 year to date through 27 November: strategy **+15.81%**, static **+5.22%**,
 SPY **+7.64%**. The stop fired at the end of July 2026 and the pair stayed
 defensive. This episode is in-sample.
 
@@ -134,7 +134,7 @@ defensive. This episode is in-sample.
 | 2026-11-29 | Reject execution-time signal cancellation | No stable edge. The anchored version hurt at every lag, and the rolling lag-2 gain was only at the 84th percentile of a placebo distribution. |
 | 2026-11-29 | Adopt a drawdown stop with hysteresis | A 10% cut and a 5% re-risk band avoids constant switching. The rule reacts to the momentum sleeve's own impairment rather than forecasting the market. |
 | 2026-11-29 | Set the baseline at 70/30, 10%/5%, 6 months, 5 bps, t+1 | The defaults reproduce the research baseline. The sidebar exposes each assumption so the group can test alternatives. |
-| 2026-11-30 | Change baseline execution to t+2 close | The dashboard, strategy defaults and notebook now use the second trading session after month-end. Notebook results were regenerated with that lag. |
+| 2026-12-01 | Move the baseline to t+2 close | Align the notebook, app and docs on a two-session execution lag; rerun the baseline at 13.40% CAGR. |
 | 2026-11-29 | Report FF5 + momentum alpha | The strategy deliberately takes momentum and low-vol exposure; a CAPM alpha is misspecified. The factor-adjusted alpha is approximately zero, which is the honest result. |
 
 The group must confirm these decisions. The decision log is not evidence that
@@ -147,7 +147,7 @@ all members approved them.
   defensive sleeve.
 - **Macro switching:** SPY 10-month moving average and VIX-based risk-off
   overlays. Both whipsawed in 2026 and did not improve the path.
-- **Execution-time cancellation:** delaying or cancelling the t+1 order based on
+- **Execution-time cancellation:** delaying or cancelling the t+2 order based on
   the next day's move. No stable improvement; the result was within placebo
   noise.
 - **Static 70/30:** the robust core. The overlay improves 2022 and 2026 but does

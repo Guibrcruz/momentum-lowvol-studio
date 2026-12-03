@@ -31,9 +31,9 @@ against its trailing **6-month high**:
 - between −10% and −5%, hold the previous state (deliberate hysteresis).
 
 The signal is evaluated on the month-end adjusted close. Orders execute at the
-close of the second U.S. trading session after month-end (t+2). Costs are **5 bps per side** on traded
-notional. The static 70/30 mix is the main comparator and pays the same costs;
-SPY is the market benchmark.
+close of the second U.S. trading session after the signal (t+2). Costs are
+**5 bps per side** on traded notional. The static 70/30 mix is the main
+comparator and pays the same costs. SPY is the market benchmark.
 
 This is **AQR-inspired** in the sense of pairing momentum with a defensive
 low-volatility sleeve. It is **not** an AQR style-premia fund and it is **not
@@ -47,22 +47,22 @@ regression uses Ken French data through 30 September 2026.
 
 | Measure | Strategy | Static 70/30 | SPY |
 |---|---:|---:|---:|
-| CAGR, net | **13.39%** | 12.61% | 13.09% |
-| Average annual return (arithmetic) | 14.10% | 13.50% | 13.79% |
-| Volatility | 17.45% | 17.97% | 17.21% |
+| CAGR, net | **13.40%** | 12.61% | 13.09% |
+| Average annual return (arithmetic) | 14.11% | 13.50% | 13.79% |
+| Volatility | 17.46% | 17.97% | 17.21% |
 | Sharpe | **0.70** | 0.65 | 0.69 |
 | Beta vs SPY | 0.94 | 0.96 | 1.00 |
-| FF5 + momentum alpha (annualized) | **−0.07%** (t −0.05) | −0.01% (t −0.00) | — |
+| FF5 + momentum alpha (annualized) | **−0.07%** (t −0.05) | −0.00% (t −0.00) | — |
 | Information ratio vs SPY | 0.05 | −0.04 | — |
-| Tracking error vs SPY | 6.69% | 7.00% | — |
+| Tracking error vs SPY | 6.70% | 7.00% | — |
 | Maximum drawdown | **−33.77%** | −33.77% | −33.72% |
-| Worst rolling 24 months | −18.73% | −20.50% | −14.24% |
-| Final value of $100,000 | **$504,907** | $461,702 | $487,948 |
+| Worst rolling 24 months | −18.89% | −20.48% | −14.24% |
+| Final value of $100,000 | **$505,269** | $461,829 | $487,948 |
 
-The baseline has 310 trades, 155 rebalances and about $994 of total costs.
+The baseline has 310 trades, 155 rebalances and about $1,014 of total costs.
 
-**2026 year to date (through 27 November):** strategy **+14.72%**, static 70/30
-**+5.20%**, SPY **+7.64%**. The stop fired at the end of July 2026 and the pair
+**2026 year to date (through 27 November):** strategy **+15.81%**, static 70/30
+**+5.22%**, SPY **+7.64%**. The stop fired at the end of July 2026 and the pair
 stayed defensive through the momentum reversal. The 2026 episode is part of the
 reason the 10%/5% thresholds were chosen, so this is an **in-sample** result.
 
@@ -131,15 +131,15 @@ run without cloning this private repository. Its baseline outputs match the app:
 
 | Measure | Notebook | App |
 |---|---:|---:|
-| CAGR, net | 13.39% | 13.39% |
-| Volatility | 17.45% | 17.45% |
+| CAGR, net | 13.40% | 13.40% |
+| Volatility | 17.46% | 17.46% |
 | Sharpe | 0.70 | 0.70 |
 | Beta vs SPY | 0.94 | 0.94 |
 | FF5 + momentum alpha (t) | −0.07% (−0.05) | −0.07% (−0.05) |
 | Maximum drawdown | −33.77% | −33.77% |
-| Final value of $100,000 | $504,907 | $504,907 |
+| Final value of $100,000 | $505,269 | $505,269 |
 
-The saved outputs were produced on 29 November 2026 with Python 3.14, pandas 3.0
+The saved outputs were produced on 1 December 2026 with Python 3.12, pandas 3.0
 and yfinance 1.5. A fresh Colab session may report different package versions but
 should reproduce the same sample and, subject to Yahoo revisions, the same
 numbers. Re-run all cells before submission so the outputs, factor sample end
@@ -176,7 +176,7 @@ momentum-lowvol-studio/
 - **Beta:** daily covariance slope, **not annualized**.
 - **Costs:** 5 bps per side on traded notional; gross and net are reported.
 - **Rebalancing:** monthly targets; weights drift between rebalances.
-- **Execution:** month-end close signal, second trading-session close after month-end (t+2).
+- **Execution:** month-end close signal, second trading-session close after the signal (t+2).
 - **Currency:** USD.
 - **Warm-up:** MTUM and USMV both list in 2011; the dashboard starts in 2014 to
   give the 6-month high a clean warm-up and to avoid the short pre-history.
