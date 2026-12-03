@@ -157,6 +157,10 @@ st.html(
         }
     }
     [data-testid="stDataFrame"] {border: 1px solid var(--dashboard-border); border-radius: 10px;}
+    @container (max-width: 45rem) {
+        .st-key-risk-history [data-testid="stHorizontalBlock"] {flex-direction: column;}
+        .st-key-risk-history [data-testid="stColumn"] {width: 100% !important; flex: auto;}
+    }
     [data-testid="stExpander"] {background: var(--dashboard-panel); border-radius: 9px;}
     .stButton button {
         background: var(--dashboard-surface); color: var(--dashboard-ink); border: 1px solid #bab5a6;
@@ -373,6 +377,38 @@ def clean_metrics(metrics: dict) -> dict:
 
 def format_metric(value: float | None, spec: str) -> str:
     return format(value, spec) if value is not None and np.isfinite(value) else "—"
+
+
+def show_comparison_table(
+    table: pd.DataFrame,
+    row_label: str | None = "Measure",
+    *,
+    row_width: int | None = None,
+    formats: str | dict[str, str] | None = None,
+    columns: dict | None = None,
+    height: str = "content",
+) -> None:
+    shades = pd.DataFrame("background-color: #faf9f4", index=table.index, columns=table.columns)
+    shades.iloc[1::2] = "background-color: #eeede6"
+    if "Strategy" in table:
+        shades["Strategy"] = "background-color: #e4efe9; color: #24564e"
+        shades.loc[table.index[1::2], "Strategy"] = "background-color: #dcebe3; color: #24564e"
+    styled = table.style.apply(lambda _: shades, axis=None).format(formats, na_rep="—")
+
+    column_config = {name: st.column_config.Column(alignment="right") for name in table.columns}
+    if row_label is not None:
+        column_config["_index"] = st.column_config.Column(
+            row_label, width=row_width, alignment="left", pinned=True
+        )
+    column_config.update(columns or {})
+    st.dataframe(
+        styled,
+        width="stretch",
+        height=height,
+        row_height=35,
+        hide_index=row_label is None,
+        column_config=column_config,
+    )
 
 
 def style_sensitivity_value(value: float, reference: float | None, spec: str) -> str:
@@ -1106,7 +1142,7 @@ with tab_perf:
                 "Final value",
             ],
         )
-        st.dataframe(perf, width="stretch")
+        show_comparison_table(perf)
         st.caption(f"Final values use {capital:,.0f} USD of starting capital.")
 
         if factor_stats:
@@ -1123,7 +1159,7 @@ with tab_perf:
                 index=[fm.FACTOR_LABELS[key] for key in fm.FACTOR_COLUMNS]
                 + ["Alpha, annualized", "R²", "Observations"],
             )
-            st.dataframe(exposure, width="stretch")
+            show_comparison_table(exposure, "Factor")
             sample = factor_stats[selected_curves[0]]
             st.caption(
                 "Daily excess returns regressed on the Fama-French five factors plus momentum. "
@@ -1134,7 +1170,7 @@ with tab_perf:
         st.subheader("Calendar-year returns")
         cal = calendar_returns(equity_curves)[selected_curves]
         if not cal.empty:
-            st.dataframe(cal.rename(columns=CURVE_LABELS).style.format("{:.2%}"), width="stretch")
+            show_comparison_table(cal.rename(columns=CURVE_LABELS), "Year", formats="{:.2%}")
             st.caption(f"The {last_close.year} return runs through {last_close:%d %B}.")
         else:
             st.info("Calendar-year returns need prices spanning two calendar years.")
@@ -1146,7 +1182,7 @@ with tab_perf:
         current = result["strategy"]["weights"].iloc[-1]
         target = result["targets"].iloc[-1]
         allocation = pd.DataFrame({"Target": target, "Current (drifted)": current})
-        st.dataframe(allocation.style.format("{:.2%}"), width="stretch")
+        show_comparison_table(allocation, "Holding", formats="{:.2%}")
         st.caption("Target shows the current regime's weights. Current shows the end-of-sample mix after drift.")
 
     if show_strategy and "static" in selected_curves:
@@ -1191,7 +1227,7 @@ with tab_perf:
         compare = pd.DataFrame.from_dict(
             comparisons, orient="index", columns=["Strategy", "Static mix", "Difference"]
         )
-        st.dataframe(compare, width="stretch")
+        show_comparison_table(compare)
 
         c1, c2, c3, c4 = [col.container(gap=None) for col in st.columns(4)]
         c1.metric("Daily return correlation", format_metric(mix["correlation"], ".2f"))
@@ -1220,26 +1256,7 @@ with tab_perf:
 
 with tab_risk:
     if selected_curves:
-        st.subheader("Overlapping 24-month outcomes")
-        window_count = payload["rolling"]["summary"]["windows"]
-        if window_count:
-            outcome_rows = ["Worst", "Median", "Best", "% Positive"]
-            risk = pd.DataFrame(
-                {
-                    CURVE_LABELS[key]: [
-                        format_metric(values[row], ".1%" if row == "% Positive" else ".2%")
-                        for row in outcome_rows
-                    ]
-                    for key, values in curve_rolling.items()
-                },
-                index=outcome_rows,
-            )
-            st.dataframe(risk, width="stretch")
-            st.caption(f"{window_count:,} overlapping windows, which share many of the same observations.")
-        else:
-            st.info("24-month returns need at least 505 trading closes.")
-
-        st.subheader("Drawdown and recovery")
+        st.subheader("Drawdown comparison")
         drawdowns = pd.DataFrame(
             {
                 CURVE_LABELS[key]: [
@@ -1249,9 +1266,33 @@ with tab_risk:
                 ]
                 for key, measures in curve_metrics.items()
             },
-            index=["Maximum drawdown", "Peak", "Trough"],
+            index=["Maximum drawdown", "Peak date", "Trough date"],
         )
-        st.dataframe(drawdowns, width="stretch")
+        show_comparison_table(drawdowns, row_width=168)
+
+        st.subheader("Overlapping 24-month returns")
+        window_count = payload["rolling"]["summary"]["windows"]
+        if window_count:
+            outcome_labels = {
+                "Worst": "Worst window",
+                "Median": "Median window",
+                "Best": "Best window",
+                "% Positive": "Positive windows",
+            }
+            risk = pd.DataFrame(
+                {
+                    CURVE_LABELS[key]: [
+                        format_metric(values[row], ".1%" if row == "% Positive" else ".2%")
+                        for row in outcome_labels
+                    ]
+                    for key, values in curve_rolling.items()
+                },
+                index=list(outcome_labels.values()),
+            )
+            show_comparison_table(risk, row_width=168)
+            st.caption(f"{window_count:,} overlapping windows, which share many of the same observations.")
+        else:
+            st.info("24-month returns need at least 505 trading closes.")
     else:
         st.info("Select an equity curve to see risk measures.")
 
@@ -1268,14 +1309,6 @@ with tab_risk:
             },
             index=["Risk-on", "Risk-off"],
         )
-        st.dataframe(regime_table.style.format({"Share": "{:.1%}"}), width="stretch")
-        st.caption(
-            f"At the latest signal on {signal_dd.index[-1]:%d %B %Y}, MTUM stood "
-            f"**{signal_dd.iloc[-1]:.2%}** from its trailing high. "
-            f"The state was **{'Risk-on' if int(signal_state.iloc[-1]) == 1 else 'Risk-off'}**. "
-            f"The stop is **{int(derisk)}%**, and the re-risk threshold is **{int(rerisk)}%**."
-        )
-
         changes = signal_state[signal_state != signal_state.shift()]
         switch_rows = [
             {
@@ -1285,11 +1318,40 @@ with tab_risk:
             }
             for d, value in changes.items()
         ]
-        st.dataframe(pd.DataFrame(switch_rows), hide_index=True, width="stretch")
-        st.caption(
-            "The rule uses scheduled closes and orders follow the execution lag. "
-            "The portfolio can suffer larger drawdowns between checks because both sleeves hold equities."
-        )
+        with st.container(key="risk-history"):
+            regime_col, signals_col = st.columns([1, 1.45], gap="medium")
+            with regime_col:
+                st.markdown("#### Time in each regime")
+                show_comparison_table(
+                    regime_table,
+                    "Regime",
+                    columns={
+                        "Share": st.column_config.ProgressColumn(
+                            "Share of checks", min_value=0, max_value=1, format="percent", color="#007269"
+                        ),
+                    },
+                )
+                st.caption(
+                    f"At the latest signal on {signal_dd.index[-1]:%d %B %Y}, MTUM stood "
+                    f"**{signal_dd.iloc[-1]:.2%}** from its trailing high. "
+                    f"The state was **{'Risk-on' if int(signal_state.iloc[-1]) == 1 else 'Risk-off'}**. "
+                    f"The stop is **{int(derisk)}%**, and the re-risk threshold is **{int(rerisk)}%**."
+                )
+            with signals_col:
+                st.markdown("#### Signal history")
+                show_comparison_table(
+                    pd.DataFrame(switch_rows),
+                    row_label=None,
+                    columns={
+                        "Date": st.column_config.DateColumn("Signal date", format="DD MMM YYYY", alignment="left"),
+                        "State": st.column_config.Column(alignment="left"),
+                    },
+                    height="auto",
+                )
+                st.caption(
+                    "The rule uses scheduled closes and orders follow the execution lag. "
+                    "The portfolio can suffer larger drawdowns between checks because both sleeves hold equities."
+                )
 
 with tab_trades:
     st.subheader("Trade log")
