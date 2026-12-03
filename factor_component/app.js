@@ -14,7 +14,6 @@
     recovery: "#197653",
   };
   const STRATEGY_LINE_WIDTH = 2;
-  const ETF_KEYS = ["spy", "mtum", "usmv"];
   const COMPARISON_VIEWS = ["growth", "drawdown", "rolling"];
   const SERIES_LABELS = {
     strategy: "Strategy",
@@ -36,9 +35,6 @@
   function fmtX(v) {
     if (v == null || !isFinite(v)) return "—";
     return v.toFixed(2) + "x";
-  }
-  function fmtPrice(v) {
-    return Number.isFinite(v) ? v.toFixed(2) : "—";
   }
   function utcDate(time) {
     if (typeof time === "string") return new Date(time + "T00:00:00Z");
@@ -374,40 +370,12 @@
     showLegend(labels, param?.time);
   }
 
-  function updatePriceOptions() {
-    const select = $("priceTicker");
-    const showTrades = state.visibility.strategy || state.visibility.static;
-    const available = new Set(
-      Object.entries(state.payload.prices)
-        .filter(([ticker, data]) => data.candles.length
-          && (state.visibility[ticker.toLowerCase()] || (showTrades && ticker !== "SPY")))
-        .map(([ticker]) => ticker)
-    );
-    for (const option of select.querySelectorAll("option")) {
-      option.disabled = !available.has(option.value);
-      option.hidden = option.disabled;
-    }
-    if (!available.has(select.value)) select.value = available.values().next().value ?? "";
-    select.disabled = !available.size;
-    $("showAllTrades").disabled = !showTrades || !select.value || select.value === "SPY";
-  }
-
   function renderPrice(chart) {
     const ticker = $("priceTicker").value;
     const prices = state.payload.prices[ticker];
-    if (!prices?.candles?.length) {
-      $("legend").textContent = "Select a portfolio or ETF to show prices.";
-      return;
-    }
-    const allTrades = $("showAllTrades").checked;
-    const portfolios = [
-      ["strategy", prices.trades],
-      ["static", prices.staticTrades],
-    ].filter(([key, trades]) => state.visibility[key] && trades && ticker !== "SPY")
-      .map(([key, trades]) => [key, allTrades ? trades : trades.filter((trade) => trade.regimeChange)]);
-    const trades = portfolios.flatMap(([key, rows]) => rows.map((row) => ({ ...row, key })));
-    trades.sort((a, b) => a.execDate.localeCompare(b.execDate));
-
+    const trades = $("showAllTrades").checked
+      ? prices.trades
+      : prices.trades.filter((trade) => trade.regimeChange);
     const candles = chart.addCandlestickSeries({
       upColor: COLORS.recovery,
       downColor: COLORS.stop,
@@ -415,134 +383,98 @@
       wickUpColor: COLORS.recovery,
       wickDownColor: COLORS.stop,
       priceLineVisible: true,
-      priceLineColor: COLORS[ticker.toLowerCase()],
+      priceLineColor: COLORS.mtum,
       priceLineStyle: LightweightCharts.LineStyle.Dotted,
       priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     });
     candles.setData(prices.candles);
-    candles.setMarkers(trades.map((trade) => ({
-      time: trade.execDate,
-      position: trade.action === "buy" ? "belowBar" : "aboveBar",
-      color: COLORS[trade.key],
-      shape: trade.action === "buy" ? "arrowUp" : "arrowDown",
+    const markers = trades.map((t) => ({
+      time: t.execDate,
+      position: t.action === "buy" ? "belowBar" : "aboveBar",
+      color: t.action === "buy" ? COLORS.recovery : COLORS.stop,
+      shape: t.action === "buy" ? "arrowUp" : "arrowDown",
       text: "",
       size: 1,
-    })));
-
-    const priceLines = [];
-    for (const key of ETF_KEYS) {
-      const fund = SERIES_LABELS[key];
-      const points = state.payload.prices[fund]?.candles;
-      if (fund === ticker || !state.visibility[key] || !points?.length) continue;
-      const series = chart.addLineSeries({
-        color: COLORS[key], lineWidth: 1, title: fund, priceLineVisible: false,
-      });
-      series.setData(points.map(({ time, close }) => ({ time, value: close })));
-      priceLines.push({ fund, key, series, close: points.at(-1).close });
-    }
-
-    const tradesByDate = new Map();
-    for (const trade of trades) {
-      const rows = tradesByDate.get(trade.execDate) || [];
-      rows.push(trade);
-      tradesByDate.set(trade.execDate, rows);
-    }
-    const totals = portfolios.map(([key, rows]) => {
-      const buys = rows.filter((trade) => trade.action === "buy").length;
-      return legendValue(SERIES_LABELS[key], COLORS[key], buys + " buys / " + (rows.length - buys) + " sells");
-    });
-
-    function updateLegend(param) {
-      const candle = param?.time ? param.seriesData.get(candles) : prices.candles.at(-1);
-      const labels = ["<b>" + ticker + "</b> " + fmtPrice(candle?.close)];
-      if (param?.time && candle) {
-        labels[0] = "<b>" + ticker + "</b> O <b>" + fmtPrice(candle.open) + "</b> H <b>" +
-          fmtPrice(candle.high) + "</b> L <b>" + fmtPrice(candle.low) + "</b> C <b>" +
-          fmtPrice(candle.close) + "</b>";
-      }
-      for (const line of priceLines) {
-        const value = param?.time ? param.seriesData.get(line.series)?.value : line.close;
-        labels.push(legendValue(line.fund, COLORS[line.key], fmtPrice(value)));
-      }
-      if (param?.time) {
-        for (const trade of tradesByDate.get(timeKey(param.time)) || []) {
-          labels.push(legendValue(SERIES_LABELS[trade.key], COLORS[trade.key],
-            trade.action.toUpperCase() + " @ " + fmtPrice(trade.price)));
-        }
+    }));
+    candles.setMarkers(markers);
+    const tradeByDate = {};
+    for (const t of trades) tradeByDate[t.execDate] = t;
+    chart.applyOptions({ localization: { priceFormatter: (v) => v.toFixed(2) } });
+    trackAxisValues(chart, [candles]);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time) { setPriceLegend(ticker, prices.candles, trades); return; }
+      const c = param.seriesData.get(candles);
+      if (c) {
+        const trade = tradeByDate[timeKey(param.time)];
+        const tradeText = trade
+          ? " · <span style='color:" + (trade.action === "buy" ? COLORS.recovery : COLORS.stop) + "'>" +
+            trade.action.toUpperCase() + " @ " + trade.price.toFixed(2) + "</span>"
+          : "";
+        $("legend").innerHTML =
+          "O <b>" + c.open.toFixed(2) + "</b> H <b>" + c.high.toFixed(2) + "</b> L <b>" + c.low.toFixed(2) +
+          "</b> C <b>" + c.close.toFixed(2) + "</b>" + tradeText +
+          " · <span class='muted'>" + fmtDate(param.time) + "</span>";
       } else {
-        labels.push(...totals);
+        setPriceLegend(ticker, prices.candles, trades);
       }
-      showLegend(labels, param?.time);
-    }
-    chart.applyOptions({ localization: { priceFormatter: fmtPrice } });
-    trackAxisValues(chart, [candles, ...priceLines.map((line) => line.series)]);
-    chart.subscribeCrosshairMove(updateLegend);
-    updateLegend();
+    });
+    setPriceLegend(ticker, prices.candles, trades);
+  }
+
+  function setPriceLegend(ticker, candles, trades) {
+    const last = candles[candles.length - 1];
+    const buys = trades.filter((t) => t.action === "buy").length;
+    const sells = trades.filter((t) => t.action === "sell").length;
+    $("legend").innerHTML =
+      "<b>" + ticker + "</b> " + (last ? last.close.toFixed(2) : "—") +
+      " · <span style='color:" + COLORS.strategy + "'>" + buys + " buys</span>" +
+      " / <span style='color:" + COLORS.stop + "'>" + sells + " sells</span>";
   }
 
   function renderWeights(chart) {
-    const p = state.payload.weights;
-    const display = [];
-    for (const [key, weights] of [["strategy", p], ["static", p.static]]) {
-      if (!state.visibility[key] || !weights) continue;
-      const strategy = key === "strategy";
-      for (const ticker of ["mtum", "usmv"]) {
-        const color = COLORS[ticker];
-        const series = chart.addLineSeries({
-          color,
-          lineWidth: strategy ? 2 : 1,
-          lineStyle: strategy ? LightweightCharts.LineStyle.Solid : LightweightCharts.LineStyle.LargeDashed,
-          lineType: LightweightCharts.LineType.WithSteps,
-          priceLineVisible: false,
-          lastValueVisible: strategy,
-          title: strategy ? SERIES_LABELS[ticker] : "",
-          priceFormat: pctFormat(0),
-        });
-        const points = weights[ticker];
-        series.setData(points);
-        display.push({
-          label: (strategy ? "Strategy " : "Static ") + SERIES_LABELS[ticker],
-          series, color, value: points.at(-1)?.value,
-        });
-      }
-    }
+    const p = state.payload;
+    const m = chart.addLineSeries({
+      color: COLORS.mtum,
+      lineWidth: 2,
+      lineType: LightweightCharts.LineType.WithSteps,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      title: "MTUM",
+      priceFormat: pctFormat(0),
+    });
+    const u = chart.addLineSeries({
+      color: COLORS.usmv,
+      lineWidth: 2,
+      lineType: LightweightCharts.LineType.WithSteps,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      title: "USMV",
+      priceFormat: pctFormat(0),
+    });
+    m.setData(p.weights.mtum);
+    u.setData(p.weights.usmv);
+    chart.applyOptions({ localization: { priceFormatter: (v) => (v * 100).toFixed(0) + "%" } });
+    trackAxisValues(chart, [m, u]);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time) { setWeightsLegend(); return; }
+      const mv = param.seriesData.get(m), uv = param.seriesData.get(u);
+      $("legend").innerHTML =
+        "MTUM <b>" + fmtPct(mv && mv.value) + "</b>" +
+        " · USMV <b>" + fmtPct(uv && uv.value) + "</b>" +
+        " · <span class='muted'>" + fmtDate(param.time) + "</span>";
+    });
+    setWeightsLegend();
+  }
 
-    const holdings = ETF_KEYS.filter((key) => state.visibility[key]);
-    if (holdings.length) {
-      const color = COLORS[holdings.length === 1 ? holdings[0] : "spy"];
-      const series = chart.addLineSeries({
-        color, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted,
-        priceLineVisible: false, lastValueVisible: false, priceFormat: pctFormat(0),
-      });
-      series.setData(p.mtum.map(({ time }) => ({ time, value: 1 })));
-      display.push({ label: holdings.map((key) => SERIES_LABELS[key]).join(" / "), series, color, value: 1 });
-    }
-
-    if (!display.length) {
-      $("legend").textContent = "Select a portfolio or ETF to show weights.";
-      return;
-    }
-
-    function updateLegend(param) {
-      const labels = display.map(({ label, series, color, value }) =>
-        legendValue(label, color, fmtPct(param?.time ? param.seriesData.get(series)?.value : value))
-      );
-      showLegend(labels, param?.time);
-    }
-    chart.applyOptions({ localization: { priceFormatter: (v) => fmtPct(v, 0) } });
-    const axes = display.map(({ series }) => series).filter((series) => series.options().lastValueVisible);
-    trackAxisValues(chart, axes);
-    chart.subscribeCrosshairMove(updateLegend);
-    updateLegend();
+  function setWeightsLegend() {
+    const c = state.payload.weights.current;
+    $("legend").innerHTML =
+      "MTUM <b>" + fmtPct(c.mtum) + "</b>" +
+      " · USMV <b>" + fmtPct(c.usmv) + "</b>";
   }
 
   function renderSignal(chart) {
-    const strategy = state.visibility.strategy;
-    if (!strategy && !state.visibility.mtum) {
-      $("legend").textContent = "Select Strategy or MTUM to show the drawdown signal.";
-      return;
-    }
-    const signal = state.payload.signal;
+    const p = state.payload;
     const s = chart.addLineSeries({
       color: COLORS.stop,
       lineWidth: 2,
@@ -551,63 +483,62 @@
       title: "MTUM drawdown",
       priceFormat: pctFormat(),
     });
-    s.setData(signal.drawdown);
-    if (strategy) {
-      for (const [threshold, title, color] of [
-        [signal.thresholds.stop, "stop", COLORS.stop],
-        [signal.thresholds.recovery, "re-risk", COLORS.recovery],
-      ]) {
-        s.createPriceLine({
-          price: threshold, title, color, lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true,
-        });
-      }
-      s.setMarkers(signal.markers.map((m) => {
-        const riskOff = m.state === "Risk-off";
-        return {
-          time: m.time,
-          position: riskOff ? "belowBar" : "aboveBar",
-          color: riskOff ? COLORS.stop : COLORS.recovery,
-          shape: riskOff ? "arrowDown" : "arrowUp",
-          text: "",
-          size: 1,
-        };
-      }));
-    }
-    function updateLegend(param) {
-      const current = signal.current;
-      const value = param?.time ? param.seriesData.get(s)?.value : current.drawdown;
-      const labels = ["MTUM drawdown <b>" + fmtPct(value) + "</b>"];
-      if (!param?.time) {
-        if (strategy) {
-          const color = current.state === "Risk-off" ? COLORS.stop : COLORS.recovery;
-          labels.push("<span style='color:" + color + "'>" + current.state + "</span>");
-        }
-        labels.push("high <b>" + fmtPrice(current.high || NaN) + "</b>");
-      }
-      showLegend(labels, param?.time);
-    }
-    chart.applyOptions({ localization: { priceFormatter: (v) => fmtPct(v, 0) } });
+    s.setData(p.signal.drawdown);
+    s.createPriceLine({
+      price: p.signal.thresholds.stop,
+      color: COLORS.stop,
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: "stop",
+    });
+    s.createPriceLine({
+      price: p.signal.thresholds.recovery,
+      color: COLORS.recovery,
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: "re-risk",
+    });
+    const markers = p.signal.markers.map((m) => ({
+      time: m.time,
+      position: m.state === "Risk-off" ? "belowBar" : "aboveBar",
+      color: m.state === "Risk-off" ? COLORS.stop : COLORS.recovery,
+      shape: m.state === "Risk-off" ? "arrowDown" : "arrowUp",
+      text: "",
+      size: 1,
+    }));
+    s.setMarkers(markers);
+    chart.applyOptions({ localization: { priceFormatter: (v) => (v * 100).toFixed(0) + "%" } });
     trackAxisValues(chart, [s]);
-    chart.subscribeCrosshairMove(updateLegend);
-    updateLegend();
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time) { setSignalLegend(); return; }
+      const v = param.seriesData.get(s);
+      $("legend").innerHTML =
+        "MTUM drawdown <b>" + fmtPct(v && v.value) + "</b>" +
+        " · <span class='muted'>" + fmtDate(param.time) + "</span>";
+    });
+    setSignalLegend();
+  }
+
+  function setSignalLegend() {
+    const c = state.payload.signal.current;
+    $("legend").innerHTML =
+      "MTUM drawdown <b>" + fmtPct(c.drawdown) + "</b>" +
+      " · <span style='color:" + (c.state === "Risk-off" ? COLORS.stop : COLORS.recovery) + "'>" + c.state + "</span>" +
+      " · high <b>" + (c.high ? c.high.toFixed(2) : "—") + "</b>";
   }
 
   function render() {
-    const p = state.payload;
-    if (!p || !window.LightweightCharts) return;
-    const view = state.view;
-    if (view === "price") updatePriceOptions();
+    if (!state.payload || !window.LightweightCharts) return;
     const chart = createChart();
     if (!chart) return;
 
-    const priceTicker = $("priceTicker").value;
-    const tradeFilter = $("showAllTrades");
-    const tradeNote = tradeFilter.disabled ? "" : (tradeFilter.checked
-      ? "All rebalance trades · " : "Trades on strategy switch dates · ");
+    const view = state.view;
+    const comparison = COMPARISON_VIEWS.includes(view);
     const titles = {
       growth: "Growth of $1",
-      price: priceTicker ? priceTicker + (tradeFilter.disabled ? " price" : " price and executed trades") : "Prices and trades",
+      price: $("priceTicker").value + " price and executed trades",
       weights: "Momentum vs low-vol weight",
       signal: "Momentum drawdown and stop",
       drawdown: "Drawdown from peak",
@@ -615,31 +546,35 @@
     };
     const notes = {
       growth: "All series start at $1. Strategy returns are net of trading costs.",
-      price: tradeNote + "Adjusted prices in USD · Other selected ETFs show closing prices",
-      weights: "Weights drift between rebalances · Dashed lines show the static mix · Buy-and-hold ETFs stay at 100%",
-      signal: "MTUM drawdown uses its trailing month-end high. Strategy adds thresholds and switches.",
+      price: ($("showAllTrades").checked ? "All scheduled rebalance trades" : "Regime-change trades") +
+        " · Adjusted OHLC · Full log in Trades & costs",
+      weights: "Daily weights after each rebalance · MTUM vs USMV",
+      signal: "MTUM close at each signal vs its trailing month-end high · dashed lines = stop and re-risk",
       drawdown: "Negative values are declines from the previous peak",
       rolling: "Returns cover overlapping 504-trading-day windows",
     };
     $("chartTitle").textContent = titles[view] || "";
     $("chartNote").textContent = notes[view] || "";
     $("logBtn").hidden = view !== "growth";
-    $("seriesOptions").hidden = false;
+    const seriesOptions = $("seriesOptions");
+    seriesOptions.hidden = !comparison;
     const priceOptions = $("priceOptions");
     priceOptions.hidden = view !== "price";
     if (priceOptions.hidden) priceOptions.open = false;
 
     state.comparison = {};
-    if (COMPARISON_VIEWS.includes(view)) renderComparison(chart);
-    else if (view === "price") renderPrice(chart);
-    else if (view === "weights") renderWeights(chart);
-    else renderSignal(chart);
-    for (const input of $("seriesOptions").querySelectorAll("input")) {
-      const key = input.value;
-      const outsideSignal = view === "signal" && key !== "strategy" && key !== "mtum";
-      input.disabled = outsideSignal || (COMPARISON_VIEWS.includes(view) && !state.comparison[key]);
-      input.parentElement.title = outsideSignal ? "Drawdown stop uses Strategy and MTUM." : "";
-      input.checked = state.visibility[key];
+    if (comparison) {
+      renderComparison(chart);
+      for (const input of seriesOptions.querySelectorAll("input")) {
+        input.disabled = !state.comparison[input.value];
+        input.checked = state.visibility[input.value];
+      }
+    } else if (view === "price") {
+      renderPrice(chart);
+    } else if (view === "weights") {
+      renderWeights(chart);
+    } else {
+      renderSignal(chart);
     }
 
     applyRange();
@@ -682,14 +617,11 @@
       input.value = key;
       input.style.accentColor = COLORS[key];
       input.addEventListener("change", () => {
-        state.visibility[key] = input.checked;
         const curve = state.comparison[key];
-        if (curve) {
-          curve.series.applyOptions({ visible: input.checked });
-          setComparisonLegend();
-        } else {
-          render();
-        }
+        if (!curve) return;
+        state.visibility[key] = input.checked;
+        curve.series.applyOptions({ visible: input.checked });
+        setComparisonLegend();
         sendCurveSelection();
       });
       const option = document.createElement("label");

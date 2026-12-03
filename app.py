@@ -422,11 +422,9 @@ def build_payload(
             }
 
     weights = result["strategy"]["weights"].reindex(strategy.index).fillna(0.0)
-    static_weights = result["static"]["weights"].reindex(strategy.index).fillna(0.0)
     weight_payload = {
         "mtum": line(weights["MTUM"]),
         "usmv": line(weights["USMV"]),
-        "static": {ticker.lower(): line(static_weights[ticker]) for ticker in TICKERS},
         "current": {
             "mtum": float(weights["MTUM"].iloc[-1]),
             "usmv": float(weights["USMV"].iloc[-1]),
@@ -461,8 +459,7 @@ def build_payload(
     current_mtum = float(
         prices["close"]["MTUM"].reindex(strategy.index).ffill().iloc[-1]
     )
-    monthly_mtum = ml.monthly_closes(prices["close"].loc[:ml.FACTOR_END])["MTUM"]
-    current_high = float(monthly_mtum.loc[:drawdown.index[-1]].tail(params["lookback"]).max())
+    current_high = current_mtum / (1.0 + current_dd) if current_dd > -1 else np.nan
     signal_payload = {
         "drawdown": line(signal_series),
         "regime": [
@@ -490,22 +487,16 @@ def build_payload(
         (targets.diff().abs().sum(axis=1).fillna(1.0) > 1e-9)
     ]
     trades = result["strategy"]["trades"]
-
-    def chart_trades(log: pd.DataFrame) -> dict[str, list[dict]]:
-        by_ticker = {ticker: [] for ticker in TICKERS}
-        for row in log.itertuples(index=False):
-            by_ticker[row.Ticker].append(
-                {
-                    "execDate": row.ExecDate.strftime("%Y-%m-%d"),
-                    "action": row.Action,
-                    "price": round(float(row.Price), 4),
-                    "regimeChange": row.SignalDate in switch_dates,
-                }
-            )
-        return by_ticker
-
-    trades_by_ticker = chart_trades(trades)
-    static_trades_by_ticker = chart_trades(result["static"]["trades"])
+    trades_by_ticker = {ticker: [] for ticker in TICKERS}
+    for row in trades.itertuples(index=False):
+        trades_by_ticker[row.Ticker].append(
+            {
+                "execDate": row.ExecDate.strftime("%Y-%m-%d"),
+                "action": row.Action,
+                "price": round(float(row.Price), 4),
+                "regimeChange": row.SignalDate in switch_dates,
+            }
+        )
     summary = trade_summary(trades, strategy)
     calendar = calendar_returns(curves)
 
@@ -560,10 +551,9 @@ def build_payload(
                     prices["low"][ticker].reindex(strategy.index),
                     prices["close"][ticker].reindex(strategy.index),
                 ),
-                "trades": trades_by_ticker.get(ticker, []),
-                "staticTrades": static_trades_by_ticker.get(ticker, []),
+                "trades": trades_by_ticker[ticker],
             }
-            for ticker in (*TICKERS, ml.FACTOR_BENCHMARK)
+            for ticker in TICKERS
         },
         "rolling": {
             "strategy": line(rolling["strategy"]),
