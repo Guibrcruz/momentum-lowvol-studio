@@ -112,7 +112,7 @@
         background: { type: LightweightCharts.ColorType.Solid, color: surface },
         textColor: muted,
         fontSize: 11,
-        fontFamily: "Inter, Segoe UI, system-ui, sans-serif",
+        fontFamily: getComputedStyle(document.body).fontFamily,
         attributionLogo: true,
       },
       grid: { vertLines: { color: grid }, horzLines: { color: grid } },
@@ -687,7 +687,9 @@
     if (payload) applyPayload(payload, selectedCurves);
   });
 
-  function boot() {
+  async function boot() {
+    const font = getComputedStyle(document.body).fontFamily;
+    await document.fonts.load(`11px ${font}`).catch(() => []);
     window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }, "*");
     setFrameHeight();
     bind();

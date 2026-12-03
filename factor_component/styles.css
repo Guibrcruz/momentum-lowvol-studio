@@ -1,3 +1,10 @@
+/* Reuse the Source Sans face from the pinned Streamlit package. */
+@font-face {
+  font-family: "Source Sans";
+  src: url("../../static/media/SourceSansVF-Upright.ttf.BsWL4Kly.woff2") format("woff2");
+  font-weight: 100 900;
+}
+
 :root {
   --bg: #faf9f4;
   --panel: #ecebe3;
@@ -12,11 +19,10 @@
   --accent-border: #d9b8a8;
   --green: #197653;
   --red: #a83f37;
-  --mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; color: var(--text); }
-body { font: 13px "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+body { font: 13px "Source Sans", sans-serif; overflow: hidden; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 #app {
@@ -104,7 +110,7 @@ button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2
   flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 14px;
   padding: 0 15px 7px;
 }
-.legend { color: var(--muted); font: 11px/1.45 var(--mono); }
+.legend { color: var(--muted); font-size: 11px; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .legend b { color: var(--text); font-weight: 500; }
 .legend .pos { color: var(--green); }
 .legend .neg { color: var(--red); }
