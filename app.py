@@ -73,7 +73,8 @@ st.html(
         min-width: 0;
         gap: .45rem;
     }
-    .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button) {
+    .st-key-header-menus [data-testid="stPopoverButton"],
+    :is(.st-key-header-menus, .st-key-sensitivity-action) .stButton button {
         min-height: 2.35rem;
         padding: .3rem .65rem;
         border: 1px solid #bab5a6;
@@ -84,19 +85,20 @@ st.html(
         font-weight: 600;
         white-space: nowrap;
     }
-    .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button) p {
+    .st-key-header-menus [data-testid="stPopoverButton"] p,
+    :is(.st-key-header-menus, .st-key-sensitivity-action) .stButton button p {
         color: inherit; font-size: inherit; line-height: 1.2;
     }
     .st-key-header-menus [data-testid="stPopoverButton"]:hover {
         border-color: var(--dashboard-accent);
         color: var(--dashboard-accent-text);
     }
-    .st-key-header-menus .stButton button {
+    :is(.st-key-header-menus, .st-key-sensitivity-action) .stButton button {
         border-color: var(--dashboard-accent-text);
         background: var(--dashboard-accent-text);
         color: #fff;
     }
-    .st-key-header-menus .stButton button:hover {
+    :is(.st-key-header-menus, .st-key-sensitivity-action) .stButton button:hover {
         border-color: #6b331d;
         background: #6b331d;
         color: #fff;
@@ -116,13 +118,13 @@ st.html(
     }
     .st-key-overview [data-testid="stMetricValue"] {font-size: clamp(1.55rem, 3vw, 2.4rem);}
     [data-testid="stMetricLabel"] p {color: var(--dashboard-muted); font-size: .86rem;}
-    .st-key-overview [data-testid="stHorizontalBlock"],
-    .st-key-performance-metrics [data-testid="stHorizontalBlock"] {
+    :is(.st-key-overview, .st-key-performance-metrics, .st-key-trade-stats) [data-testid="stHorizontalBlock"] {
         display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem 1rem;
     }
     .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(5, minmax(0, 1fr));}
-    .st-key-overview [data-testid="stColumn"],
-    .st-key-performance-metrics [data-testid="stColumn"] {width: auto !important; min-width: 0;}
+    :is(.st-key-overview, .st-key-performance-metrics, .st-key-trade-stats) [data-testid="stColumn"] {
+        width: auto !important; min-width: 0;
+    }
     .stTabs {container-type: inline-size;}
     .stTabs [role="tablist"] {
         flex-wrap: wrap; gap: .4rem 1.25rem;
@@ -169,13 +171,15 @@ st.html(
     }
     @media (max-width: 620px) {
         .block-container {padding-top: 3.65rem;}
-        .st-key-overview [data-testid="stHorizontalBlock"],
-        .st-key-performance-metrics [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(2, minmax(0, 1fr));}
+        :is(.st-key-overview, .st-key-performance-metrics, .st-key-trade-stats) [data-testid="stHorizontalBlock"] {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
         .scenario-summary {justify-items: start;}
     }
     @media (max-width: 760px) {
         .st-key-header-menus {right: .6rem; gap: .3rem;}
-        .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button) {
+        .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button),
+        .st-key-sensitivity-action .stButton button {
             padding-inline: .4rem; font-size: .78rem;
         }
     }
@@ -191,6 +195,7 @@ st.html(
         .st-key-header-menus :is([data-testid="stPopoverButton"], .stButton button) {
             width: 100%; min-width: 0; height: 2.7rem; white-space: normal;
         }
+        .st-key-sensitivity-action .stButton button {height: 2.7rem;}
     }
     </style>
     <script>
@@ -357,6 +362,16 @@ def clean_metrics(metrics: dict) -> dict:
 
 def format_metric(value: float | None, spec: str) -> str:
     return format(value, spec) if value is not None and np.isfinite(value) else "—"
+
+
+def style_sensitivity_value(value: float, reference: float | None, spec: str) -> str:
+    if reference is None or not np.isfinite([value, reference]).all():
+        return ""
+    if format(value, spec) == format(reference, spec):
+        return ""
+    if value > reference:
+        return "background-color: #e2efe6; color: #197653"
+    return "background-color: #f5e3df; color: #a83f37"
 
 
 def spy_delta(
@@ -1228,6 +1243,18 @@ with tab_risk:
 
 with tab_trades:
     st.subheader("Trade log")
+    with st.container(key="trade-stats"):
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(":material/swap_horiz: Trades", tr["Trades"])
+        c2.metric(":material/balance: Rebalances", tr["Rebalances"])
+        c3.metric(":material/repeat: One-way turnover", f"{tr['Turnover']:.2f}x/yr")
+        c4.metric(":material/payments: Cost drag, total", f"{tr['CostDrag']:.2%}")
+    st.caption(
+        f"Total costs were **\\${tr['TotalFees']:,.0f}** on **\\${capital:,.0f}** of initial capital. "
+        f"The average ticket was **\\${tr['AverageTrade']:,.0f}**; the static mix is charged the same "
+        "cost assumption at each scheduled rebalance."
+    )
+
     trades = result["strategy"]["trades"]
     if trades.empty:
         st.info("No trades in this scenario.")
@@ -1253,20 +1280,17 @@ with tab_trades:
             hide_index=True,
         )
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Trades", tr["Trades"])
-    c2.metric("Rebalances", tr["Rebalances"])
-    c3.metric("One-way turnover", f"{tr['Turnover']:.2f}x/yr")
-    c4.metric("Cost drag, total", f"{tr['CostDrag']:.2%}")
-    st.caption(
-        f"Total costs were **\\${tr['TotalFees']:,.0f}** on **\\${capital:,.0f}** of initial capital. "
-        f"The average ticket was **\\${tr['AverageTrade']:,.0f}**; the static mix is charged the same "
-        "cost assumption at each scheduled rebalance."
-    )
-
     st.subheader("Cost, lookback and stop sensitivity")
-    run_sensitivity = st.checkbox("Run sensitivity tables", value=False)
-    if run_sensitivity:
+    show_sensitivity = st.session_state.get("show_sensitivity", False)
+    with st.container(key="sensitivity-action"):
+        st.button(
+            "Hide sensitivity analysis" if show_sensitivity else "Run sensitivity analysis",
+            type="primary",
+            key="sensitivity-toggle",
+            on_click=st.session_state.update,
+            kwargs={"show_sensitivity": not show_sensitivity},
+        )
+    if show_sensitivity:
         sens = sensitivity(
             prices_data["close"],
             int(mtum_weight),
@@ -1278,29 +1302,31 @@ with tab_trades:
             float(capital),
             rebalance_weeks,
         )
+        st.caption("Green is better and red is worse versus the current scenario. A smaller drawdown is better.")
+        measures = {
+            "CAGR": ("cagr", headline["CAGR"], ".2%"),
+            "Sharpe": ("sharpe", headline["Sharpe"], ".2f"),
+            "Max DD": ("maxdd", headline["MaxDrawdown"], ".2%"),
+        }
         for key, label in [
             ("cost", "Cost (bps/side)"),
             ("lookback", "Lookback (months)"),
             ("stop", "Stop (recovery = half)"),
         ]:
-            rows = [
-                {
-                    label: item["label"],
-                    "CAGR": format_metric(item.get("cagr"), ".2%"),
-                    "Sharpe": format_metric(item.get("sharpe"), ".2f"),
-                    "Max DD": format_metric(item.get("maxdd"), ".2%"),
-                }
-                for item in sens[key]
-            ]
-            table = pd.DataFrame(rows).set_index(label)
-            if any("error" in item for item in sens[key]):
-                table["Status"] = [item.get("error", "") for item in sens[key]]
-            st.dataframe(table, width="stretch")
-    else:
-        st.caption(
-            "Tick the box to recompute the cost, lookback and stop grids. "
-            "The main scenario is unchanged."
-        )
+            rows = sens[key]
+            table = pd.DataFrame(
+                {name: [item.get(field) for item in rows] for name, (field, _, _) in measures.items()},
+                index=pd.Index([item["label"] for item in rows], name=label),
+                dtype=float,
+            ).replace([np.inf, -np.inf], np.nan)
+            if any("error" in item for item in rows):
+                table["Status"] = [item.get("error", "") for item in rows]
+            styled = table.style.format(
+                {name: "{:" + spec + "}" for name, (_, _, spec) in measures.items()}, na_rep="—"
+            )
+            for name, (_, reference, spec) in measures.items():
+                styled.map(style_sensitivity_value, subset=[name], reference=reference, spec=spec)
+            st.dataframe(styled, width="stretch")
 
 with tab_method:
     st.subheader("The rule")
