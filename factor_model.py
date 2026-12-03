@@ -136,7 +136,6 @@ def ff5_momentum_regression(returns: pd.Series, factors: pd.DataFrame) -> dict:
     return {
         "alpha": float(coef[0] * TRADING_DAYS),
         "alpha_t": float(tstats[0]),
-        "alpha_se": float(stderr[0] * TRADING_DAYS),
         "betas": {
             name: float(value) for name, value in zip(FACTOR_COLUMNS, coef[1:])
         },

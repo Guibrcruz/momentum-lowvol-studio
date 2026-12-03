@@ -10,8 +10,6 @@
   --accent-text: #874225;
   --accent-fill: #f1e2d9;
   --accent-border: #d9b8a8;
-  --green: #197653;
-  --red: #a83f37;
   --mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
 }
 * { box-sizing: border-box; }
@@ -106,8 +104,6 @@ button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2
 }
 .legend { color: var(--muted); font: 11px/1.45 var(--mono); }
 .legend b { color: var(--text); font-weight: 500; }
-.legend .pos { color: var(--green); }
-.legend .neg { color: var(--red); }
 .legend .muted { color: var(--muted); }
 
 #chart { flex: 1; min-height: 0; margin: 0 7px; position: relative; }

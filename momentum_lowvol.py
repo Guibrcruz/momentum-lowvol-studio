@@ -11,21 +11,15 @@ The generic monthly ETF engine and performance measures live in
 
 from __future__ import annotations
 
-from typing import Mapping
-
 import numpy as np
 import pandas as pd
 
 from backtest_engine import (
-    TRADING_DAYS,
     discount_yield_to_daily_return,
     download_prices,
-    performance_metrics,
-    rolling_outcomes,
     run_monthly_etf_backtest,
     run_scheduled_etf_backtest,
 )
-from factor_model import ff5_momentum_regression
 
 MOMENTUM = "MTUM"
 LOW_VOL = "USMV"
@@ -216,16 +210,6 @@ def run_factor_scenario(
     backtest = run_monthly_etf_backtest if rebalance_weeks is None else run_scheduled_etf_backtest
     strategy = backtest(prices, targets, lag=lag, cost_bps=cost_bps, initial_cash=initial_cash)
     static = backtest(prices, static_targets, lag=lag, cost_bps=cost_bps, initial_cash=initial_cash)
-    gross_strategy = (
-        backtest(prices, targets, lag=lag, cost_bps=0, initial_cash=initial_cash)
-        if cost_bps
-        else strategy
-    )
-    gross_static = (
-        backtest(prices, static_targets, lag=lag, cost_bps=0, initial_cash=initial_cash)
-        if cost_bps
-        else static
-    )
 
     spy = prices[FACTOR_BENCHMARK]
     rf_quote = close[FACTOR_RF].ffill().shift(1)
@@ -234,53 +218,9 @@ def run_factor_scenario(
     return {
         "strategy": strategy,
         "static": static,
-        "gross_strategy": gross_strategy,
-        "gross_static": gross_static,
         "spy": spy,
         "rf_daily": rf_daily,
         "state": state.loc[base:FACTOR_END],
         "drawdown": drawdown.loc[base:FACTOR_END],
         "targets": targets,
-        "mtum_weight": float(mtum_weight),
-        "lookback_months": int(lookback_months),
-        "drawdown_stop": float(drawdown_stop),
-        "recovery": float(recovery),
     }
-
-
-def factor_metrics(
-    result: Mapping, factors: pd.DataFrame | None = None
-) -> pd.DataFrame:
-    """Report the same performance measures for the notebook and Streamlit.
-
-    When ``factors`` is supplied, alpha is the FF5 + momentum intercept;
-    otherwise the table falls back to the CAPM alpha and labels it explicitly.
-    """
-    spy = result["spy"]
-    rf_daily = result["rf_daily"]
-    static_label = f"Static {result['mtum_weight']:.0%}/{1 - result['mtum_weight']:.0%}"
-    columns = {}
-    for label, key in [("Momentum x Low Vol", "strategy"), (static_label, "static")]:
-        equity = result[key]["equity"]
-        net = performance_metrics(equity, spy, rf_daily)
-        gross = performance_metrics(result[f"gross_{key}"]["equity"], spy, rf_daily)
-        rolling = rolling_outcomes(equity, spy)["summary"]
-        row = {
-            "Maximum drawdown": net["MaxDrawdown"],
-            "Worst rolling 24 months": rolling.loc["Worst", "Strategy"],
-            "Net Sharpe": net["Sharpe"],
-            "Gross Sharpe": gross["Sharpe"],
-            "Annualized average return": net["ArithmeticReturn"],
-            "Annualized volatility": net["Volatility"],
-            "Beta vs SPY": net["Beta"],
-            "Information ratio vs SPY": net["InformationRatio"],
-        }
-        if factors is not None:
-            alpha = ff5_momentum_regression(equity["Equity"].pct_change(), factors)
-            row["Alpha, FF5 + momentum"] = alpha["alpha"]
-            row["Alpha t-stat, FF5 + momentum"] = alpha["alpha_t"]
-        else:
-            row["CAPM alpha vs SPY"] = net["Alpha"]
-            row["CAPM alpha t-stat"] = net["AlphaT"]
-        columns[label] = row
-    return pd.DataFrame(columns)
