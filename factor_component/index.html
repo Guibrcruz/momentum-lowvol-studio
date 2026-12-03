@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MTUM-USMV Factor Diversification chart</title>
-<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="styles.css?v=17">
 </head>
 <body>
 <div id="app">
@@ -28,12 +28,9 @@
             <option value="MTUM">MTUM</option>
             <option value="USMV">USMV</option>
           </select>
-          <label class="price-options-checkbox">
-            <input id="showAllTrades" type="checkbox">
-            <span>Show all rebalance trades</span>
-          </label>
         </form>
       </details>
+      <button class="top-btn" type="button" id="rebalanceTradesBtn" aria-pressed="false" hidden>Show Rebalance Trades</button>
       <div class="range-group" id="rangeGroup" role="group" aria-label="Time range">
         <button type="button" data-range="max" class="active" aria-pressed="true">MAX</button>
         <button type="button" data-range="5y" aria-pressed="false">5Y</button>
@@ -58,6 +55,6 @@
 </div>
 
 <script src="lightweight-charts.standalone.production.js"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

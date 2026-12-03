@@ -24,6 +24,7 @@
   };
   const state = {
     payload: null, view: "growth", range: "max", log: true, chart: null, ro: null, presets: {},
+    showRebalanceTrades: false,
     comparison: {},
     visibility: { strategy: true, static: true, spy: true, mtum: false, usmv: false },
   };
@@ -372,7 +373,7 @@
   function renderPrice(chart) {
     const ticker = $("priceTicker").value;
     const prices = state.payload.prices[ticker];
-    const trades = $("showAllTrades").checked
+    const trades = state.showRebalanceTrades
       ? prices.trades
       : prices.trades.filter((trade) => trade.regimeChange);
     const candles = chart.addCandlestickSeries({
@@ -545,7 +546,7 @@
     };
     const notes = {
       growth: "All series start at $1. Strategy returns are net of trading costs.",
-      price: ($("showAllTrades").checked ? "All scheduled rebalance trades" : "Regime-change trades") +
+      price: (state.showRebalanceTrades ? "All scheduled rebalance trades" : "Regime-change trades") +
         " · Adjusted OHLC · Full log in Trades & costs",
       weights: "Daily weights after each rebalance · MTUM vs USMV",
       signal: "MTUM close at each signal vs its trailing month-end high · dashed lines = stop and re-risk",
@@ -560,6 +561,9 @@
     const priceOptions = $("priceOptions");
     priceOptions.hidden = view !== "price";
     if (priceOptions.hidden) priceOptions.open = false;
+    const rebalanceTrades = $("rebalanceTradesBtn");
+    rebalanceTrades.hidden = priceOptions.hidden;
+    rebalanceTrades.setAttribute("aria-pressed", String(state.showRebalanceTrades));
 
     state.comparison = {};
     if (comparison) {
@@ -599,6 +603,10 @@
     });
     const priceOptions = $("priceOptions");
     $("priceOptionsForm").addEventListener("change", render);
+    $("rebalanceTradesBtn").addEventListener("click", () => {
+      state.showRebalanceTrades = !state.showRebalanceTrades;
+      render();
+    });
     document.addEventListener("click", (event) => {
       if (!priceOptions.contains(event.target)) priceOptions.open = false;
     });
@@ -675,6 +683,7 @@
     if (state.payload?.priceOptionsRevision !== payload.priceOptionsRevision) {
       $("priceOptionsForm").reset();
       $("priceOptions").open = false;
+      state.showRebalanceTrades = false;
     }
     state.payload = payload;
     render();
