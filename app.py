@@ -478,27 +478,9 @@ def show_baseline_delta(
     )
 
 
-def static_mix_stats(result: dict) -> dict:
-    strategy_returns = result["strategy"]["equity"]["Equity"].pct_change().dropna()
-    static_returns = result["static"]["equity"]["Equity"].pct_change().dropna()
-    active_returns = strategy_returns - static_returns
-    active_std = active_returns.std(ddof=1)
-    state = result["state"]
-    regimes = int((state != state.shift()).sum())
-    return {
-        "correlation": strategy_returns.corr(static_returns),
-        "tracking_error": active_std * np.sqrt(252),
-        "information_ratio": active_returns.mean() / active_std * np.sqrt(252) if active_std > 0 else None,
-        "switches": max(regimes - 1, 0),
-        "average_run": len(state) / regimes if regimes else None,
-    }
-
-
 def calendar_returns(curves: dict[str, pd.Series]) -> pd.DataFrame:
     yearly = pd.DataFrame(curves).resample("YE").last()
-    returns = yearly.pct_change().dropna()
-    returns.index = returns.index.year
-    return returns.rename_axis("year")
+    return yearly.pct_change(fill_method=None).dropna(how="all")
 
 
 def trade_summary(trades: pd.DataFrame, equity: pd.Series) -> dict:
@@ -875,7 +857,6 @@ final_values = {
     key: float(capital) * equity_curves[key].iloc[-1] / equity_curves[key].iloc[0]
     for key in selected_curves
 }
-baseline_result = None
 baseline_equity = None
 baseline_metrics = {}
 baseline_worst = None
@@ -885,7 +866,7 @@ if show_strategy and not baseline:
     try:
         baseline_result = run_scenario(prices_data["close"], **baseline_inputs, rebalance_weeks=None)
     except (ValueError, np.linalg.LinAlgError):
-        pass  # The selected schedule can be viable on a history too short for the baseline.
+        baseline_result = None  # The selected schedule may work on a shorter history than the baseline.
     if baseline_result is not None:
         baseline_equity = baseline_result["strategy"]["equity"]["Equity"]
         baseline_metrics = performance_metrics(
@@ -1168,9 +1149,14 @@ with tab_perf:
             )
 
         st.subheader("Calendar-year returns")
-        cal = calendar_returns(equity_curves)[selected_curves]
-        if not cal.empty:
-            show_comparison_table(cal.rename(columns=CURVE_LABELS), "Year", formats="{:.2%}")
+        yearly = calendar_returns({key: equity_curves[key] for key in selected_curves})
+        annual_series = {}
+        for key in selected_curves:
+            points = line(yearly[key])
+            if points:
+                annual_series[key] = {"points": points, "summary": points[-1]["value"]}
+        if annual_series:
+            factor_chart(payload={"annual": annual_series}, view="annual", key="annual_returns_chart")
             st.caption(f"The {last_close.year} return runs through {last_close:%d %B}.")
         else:
             st.info("Calendar-year returns need prices spanning two calendar years.")
@@ -1184,75 +1170,6 @@ with tab_perf:
         allocation = pd.DataFrame({"Target": target, "Current (drifted)": current})
         show_comparison_table(allocation, "Holding", formats="{:.2%}")
         st.caption("Target shows the current regime's weights. Current shows the end-of-sample mix after drift.")
-
-    if show_strategy and "static" in selected_curves:
-        st.subheader("Strategy vs static mix")
-        metrics = curve_metrics["strategy"]
-        static_metrics = curve_metrics["static"]
-        mix = static_mix_stats(result)
-        baseline_mix = static_mix_stats(baseline_result) if baseline_result is not None else {}
-        average_run = mix["average_run"]
-        average_months = average_run
-        if rebalance_weeks is not None and average_run is not None:
-            average_months = average_run * rebalance_weeks * 12 / 52
-        ir_static = (
-            format_metric(mix["information_ratio"], ".2f")
-            if mix["information_ratio"] is not None
-            else "— (zero tracking error)"
-        )
-        counts = result["state"].value_counts()
-        average_weight_gap = float(
-            (result["strategy"]["weights"] - result["static"]["weights"]).abs().sum(axis=1).mean()
-        )
-
-        comparisons = {}
-        for label, key, spec in (
-            ("CAGR, net", "CAGR", ".2%"),
-            ("Volatility", "Volatility", ".2%"),
-            ("Sharpe", "Sharpe", ".2f"),
-            ("Maximum drawdown", "MaxDrawdown", ".2%"),
-        ):
-            strategy_value = metrics[key]
-            static_value = static_metrics[key]
-            difference = (
-                strategy_value - static_value
-                if strategy_value is not None and static_value is not None
-                else None
-            )
-            comparisons[label] = [
-                format_metric(strategy_value, spec),
-                format_metric(static_value, spec),
-                format_metric(difference, "+" + spec),
-            ]
-        compare = pd.DataFrame.from_dict(
-            comparisons, orient="index", columns=["Strategy", "Static mix", "Difference"]
-        )
-        show_comparison_table(compare)
-
-        c1, c2, c3, c4 = [col.container(gap=None) for col in st.columns(4)]
-        c1.metric("Daily return correlation", format_metric(mix["correlation"], ".2f"))
-        show_baseline_delta(c1, mix["correlation"], baseline_mix.get("correlation"), directional_only=True)
-        c2.metric("Tracking error vs static", format_metric(mix["tracking_error"], ".2%"))
-        show_baseline_delta(c2, mix["tracking_error"], baseline_mix.get("tracking_error"), "pp", directional_only=True)
-        c3.metric("Regime switches", mix["switches"])
-        show_baseline_delta(c3, mix["switches"], baseline_mix.get("switches"), precision=0, directional_only=True)
-        average_run_text = f"{average_run:.1f} {regime_unit}" if average_run is not None else "—"
-        c4.metric("Average regime", average_run_text)
-        show_baseline_delta(
-            c4, average_months, baseline_mix.get("average_run"), "months", precision=1, directional_only=True
-        )
-        if rebalance_weeks is not None and baseline_mix.get("average_run") is not None:
-            c4.caption("Weekly checks are converted to months for the baseline comparison.")
-        st.caption(
-            f"{regime_unit.capitalize()} risk-on / risk-off: **{int(counts.get(1, 0))} / {int(counts.get(0, 0))}** · "
-            f"average absolute weight difference: **{average_weight_gap:.1%}** · "
-            f"information ratio vs static mix: **{ir_static}**."
-        )
-        st.caption(
-            "The static mix targets the same weights at each rebalance. The strategy changes its target only "
-            "when the drawdown stop or the recovery threshold fires. A high tracking error means the "
-            "timing is active; it is not automatically additive."
-        )
 
 with tab_risk:
     if selected_curves:

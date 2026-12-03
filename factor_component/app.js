@@ -14,7 +14,7 @@
     recovery: "#197653",
   };
   const STRATEGY_LINE_WIDTH = 2;
-  const COMPARISON_VIEWS = ["growth", "drawdown", "rolling"];
+  const COMPARISON_VIEWS = ["growth", "drawdown", "rolling", "annual"];
   const SERIES_LABELS = {
     strategy: "Strategy",
     static: "Static mix",
@@ -47,6 +47,10 @@
     const date = utcDate(time);
     if (!date || isNaN(date.getTime())) return "";
     return date.getUTCDate() + " " + MONTHS[date.getUTCMonth()] + " " + date.getUTCFullYear();
+  }
+  function fmtYear(time) {
+    const date = utcDate(time);
+    return date && !isNaN(date.getTime()) ? String(date.getUTCFullYear()) : "";
   }
   function timeKey(time) {
     if (typeof time === "string") return time;
@@ -81,7 +85,8 @@
   }
 
   function setFrameHeight() {
-    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 530 }, "*");
+    const height = state.view === "annual" ? 330 : 530;
+    window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height }, "*");
   }
 
   /* ------------------------------------------------------------------ */
@@ -106,6 +111,7 @@
     const muted = palette.getPropertyValue("--muted").trim();
     const border = palette.getPropertyValue("--border").trim();
     const grid = palette.getPropertyValue("--grid").trim();
+    const annual = state.view === "annual";
     const chart = LightweightCharts.createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
@@ -133,12 +139,12 @@
         fixLeftEdge: true,
         fixRightEdge: true,
         lockVisibleTimeRangeOnResize: true,
-        tickMarkFormatter: tickLabel,
+        tickMarkFormatter: annual ? fmtYear : tickLabel,
       },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { axisPressedMouseMove: true, axisDoubleClickReset: false, mouseWheel: true, pinch: true },
       localization: {
-        timeFormatter: fmtDate,
+        timeFormatter: annual ? fmtYear : fmtDate,
         priceFormatter: (v) => v.toFixed(2),
       },
     });
@@ -158,6 +164,7 @@
   function activeSeries() {
     const p = state.payload;
     if (!p) return [];
+    if (state.view === "annual") return Object.values(p.annual)[0]?.points || [];
     if (state.view === "price") return p.prices[$("priceTicker").value]?.candles || [];
     if (state.view === "weights") return p.weights.mtum;
     if (state.view === "signal") return p.signal.drawdown;
@@ -267,7 +274,10 @@
   }
 
   function showLegend(labels, time) {
-    if (time) labels.push("<span class='muted'>" + fmtDate(time) + "</span>");
+    if (time) {
+      const label = state.view === "annual" ? fmtYear(time) : fmtDate(time);
+      labels.push("<span class='muted'>" + label + "</span>");
+    }
     $("legend").innerHTML = labels.join(" · ");
   }
 
@@ -283,33 +293,36 @@
       return;
     }
 
+    const annual = view === "annual";
     const growth = view === "growth";
-    const summary = growth ? data.final : view === "drawdown" ? data.max : {
+    const summary = view === "rolling" ? {
       strategy: data.summary.strategy.Median,
       static: data.summary.static.Median,
       spy: data.summary.spy.Median,
-    };
+    } : data.final ?? data.max;
     // Put the thin dashed static mix above the strategy when the curves overlap.
-    const curves = {
+    const curves = annual ? data : {
       spy: { points: data.spy, summary: summary.spy },
       mtum: data.buyHold?.MTUM,
       usmv: data.buyHold?.USMV,
       strategy: { points: data.strategy, summary: summary.strategy },
       static: { points: data.static, summary: summary.static },
     };
-    for (const [key, curve] of Object.entries(curves)) {
+    for (const key of ["spy", "mtum", "usmv", "strategy", "static"]) {
+      const curve = curves[key];
       if (!curve?.points?.length) continue;
       const options = {
         color: COLORS[key],
         lineWidth: key === "strategy" ? STRATEGY_LINE_WIDTH : 1,
         lineStyle: key === "static" ? LightweightCharts.LineStyle.LargeDashed : LightweightCharts.LineStyle.Solid,
-        visible: state.visibility[key],
+        visible: annual || state.visibility[key],
         priceLineVisible: false,
         lastValueVisible: true,
         crosshairMarkerVisible: true,
         title: SERIES_LABELS[key],
       };
-      if (!growth) options.priceFormat = pctFormat();
+      if (annual) Object.assign(options, { pointMarkersVisible: true, pointMarkersRadius: 3 });
+      if (!growth) options.priceFormat = pctFormat(annual ? 2 : 1);
 
       let series;
       if (view === "drawdown" && key === "strategy") {
@@ -337,6 +350,10 @@
       });
     }
     if (view === "rolling" && strategy) addBaseline(strategy, 0, "0%");
+    if (annual) {
+      const firstCurve = Object.values(state.comparison)[0];
+      if (firstCurve) addBaseline(firstCurve.series, 0, "0%");
+    }
     chart.applyOptions({ localization: { priceFormatter: growth ? fmtX : (v) => fmtPct(v, 0) } });
     trackAxisValues(chart, Object.values(state.comparison).map(({ series }) => series));
     chart.subscribeCrosshairMove(setComparisonLegend);
@@ -345,11 +362,12 @@
 
   function setComparisonLegend(param) {
     const view = state.view;
-    const format = view === "growth" ? fmtX : fmtPct;
+    const annual = view === "annual";
+    const format = view === "growth" ? fmtX : (value) => fmtPct(value, annual ? 2 : 1);
     const labels = [];
     for (const [key, label] of Object.entries(SERIES_LABELS)) {
       const curve = state.comparison[key];
-      if (!curve || !state.visibility[key]) continue;
+      if (!curve || (!annual && !state.visibility[key])) continue;
       const value = param?.time ? param.seriesData.get(curve.series)?.value : curve.summary;
       labels.push(legendValue(label, COLORS[key], format(value)));
     }
@@ -367,7 +385,7 @@
       }
       labels.push("<span class='muted'>" + summary.windows.toLocaleString() + " windows</span>");
     }
-    showLegend(labels, param?.time);
+    showLegend(labels, param?.time ?? (annual ? lastTime(activeSeries()) : null));
   }
 
   function renderPrice(chart) {
@@ -557,7 +575,7 @@
     $("chartNote").textContent = notes[view] || "";
     $("logBtn").hidden = view !== "growth";
     const seriesOptions = $("seriesOptions");
-    seriesOptions.hidden = !comparison;
+    seriesOptions.hidden = !comparison || view === "annual";
     const priceOptions = $("priceOptions");
     priceOptions.hidden = view !== "price";
     if (priceOptions.hidden) priceOptions.open = false;
@@ -685,7 +703,13 @@
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (!data || data.type !== "streamlit:render") return;
-    const { payload, selectedCurves } = data.args || {};
+    const { payload, selectedCurves, view } = data.args || {};
+    if (view === "annual" && state.view !== "annual") {
+      state.view = "annual";
+      $("app").classList.add("annual-chart");
+      document.title = "Calendar-year returns chart";
+      setFrameHeight();
+    }
     if (payload) applyPayload(payload, selectedCurves);
   });
 

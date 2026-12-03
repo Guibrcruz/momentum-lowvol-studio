@@ -109,6 +109,8 @@ button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2
 .legend { color: var(--muted); font-size: 13.75px; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .legend b { color: var(--text); font-weight: 500; }
 .legend .muted { color: var(--muted); }
+.annual-chart :is(#viewbar, #charthead, #chartfoot) { display: none; }
+.annual-chart .chart-legends { padding-top: 10px; }
 
 #chart { flex: 1; min-height: 0; margin: 0 7px; position: relative; }
 #chartfoot {
