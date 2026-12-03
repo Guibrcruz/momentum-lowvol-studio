@@ -42,7 +42,7 @@ st.set_page_config(
     initial_sidebar_state="auto",
 )
 
-st.markdown(
+st.html(
     """
     <style>
     :root {
@@ -193,8 +193,27 @@ st.markdown(
         }
     }
     </style>
+    <script>
+    (() => {
+        // Streamlit paints dataframe headings on a dedicated Glide canvas.
+        const context = CanvasRenderingContext2D.prototype;
+        const font = Object.getOwnPropertyDescriptor(context, "font");
+        if (!font?.set || font.set.name === "setTableHeaderFont") return;
+
+        Object.defineProperty(context, "font", {
+            ...font,
+            set: function setTableHeaderFont(value) {
+                const isHeader = this.canvas.previousElementSibling?.matches('canvas[data-testid="data-grid-canvas"]');
+                if (isHeader && typeof value === "string") {
+                    value = `700 ${value.replace(/^(?:normal|bold|[1-9]00) +/, "")}`;
+                }
+                font.set.call(this, value);
+            },
+        });
+    })();
+    </script>
     """,
-    unsafe_allow_html=True,
+    unsafe_allow_javascript=True,
 )
 
 
