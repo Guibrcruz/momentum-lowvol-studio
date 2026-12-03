@@ -118,6 +118,16 @@ st.html(
     }
     .st-key-overview [data-testid="stMetricValue"] {font-size: clamp(1.55rem, 3vw, 2.4rem);}
     [data-testid="stMetricLabel"] p {color: var(--dashboard-muted); font-size: .86rem;}
+    .baseline-delta {
+        display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem .5rem;
+        padding: 0 .1rem .35rem; color: var(--dashboard-muted); font-size: .85rem;
+        font-variant-numeric: tabular-nums;
+    }
+    .baseline-delta-badge {
+        padding: .12rem .45rem; border-radius: 99px; background: var(--dashboard-panel);
+    }
+    .baseline-delta-badge.favorable {background: #e2efe6; color: #197653;}
+    .baseline-delta-badge.unfavorable {background: #f5e3df; color: #a83f37;}
     :is(.st-key-overview, .st-key-performance-metrics, .st-key-trade-stats) [data-testid="stHorizontalBlock"] {
         display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem 1rem;
     }
@@ -374,23 +384,76 @@ def style_sensitivity_value(value: float, reference: float | None, spec: str) ->
     return "background-color: #f5e3df; color: #a83f37"
 
 
-def spy_delta(
-    value: float | None, benchmark: float | None, unit: str = "", *, lower_is_better: bool = False
-) -> dict:
+def metric_difference(
+    value: float | None, benchmark: float | None, unit: str, precision: int | None = None
+) -> tuple[float, str] | None:
     if value is None or benchmark is None or not np.isfinite([value, benchmark]).all():
-        return {}
-    precision = 0 if unit == "$" else 2
+        return None
+    if precision is None:
+        precision = 0 if unit == "$" else 2
     scale = 100 if unit == "pp" else 1
     difference = round((value - benchmark) * scale, precision)
     magnitude = f"{abs(difference):,.{precision}f}"
     amount = f"${magnitude}" if unit == "$" else f"{magnitude} {unit}".rstrip()
     sign = "+" if difference > 0 else "-" if difference < 0 else ""
+    return difference, sign + amount
+
+
+def spy_delta(
+    value: float | None, benchmark: float | None, unit: str = "", *, lower_is_better: bool = False
+) -> dict:
+    comparison = metric_difference(value, benchmark, unit)
+    if comparison is None:
+        return {}
+    difference, amount = comparison
     color = "inverse" if lower_is_better else "normal"
     return {
-        "delta": sign + amount,
+        "delta": amount,
         "delta_color": color if difference else "off",
         "delta_arrow": "auto" if difference else "off",
         "delta_description": "vs SPY",
+    }
+
+
+def show_baseline_delta(
+    column,
+    value: float | None,
+    reference: float | None,
+    unit: str = "",
+    *,
+    precision: int | None = None,
+    lower_is_better: bool = False,
+    directional_only: bool = False,
+) -> None:
+    comparison = metric_difference(value, reference, unit, precision)
+    if comparison is None:
+        return
+    difference, amount = comparison
+    tone = ""
+    if difference:
+        arrow = "↑" if difference > 0 else "↓"
+        amount = f'<span aria-hidden="true">{arrow}</span> {amount}'
+        if not directional_only:
+            tone = "favorable" if (difference > 0) != lower_is_better else "unfavorable"
+    column.html(
+        f'<div class="baseline-delta"><span class="baseline-delta-badge {tone}">{amount}</span>'
+        '<span>vs Baseline</span></div>'
+    )
+
+
+def static_mix_stats(result: dict) -> dict:
+    strategy_returns = result["strategy"]["equity"]["Equity"].pct_change().dropna()
+    static_returns = result["static"]["equity"]["Equity"].pct_change().dropna()
+    active_returns = strategy_returns - static_returns
+    active_std = active_returns.std(ddof=1)
+    state = result["state"]
+    regimes = int((state != state.shift()).sum())
+    return {
+        "correlation": strategy_returns.corr(static_returns),
+        "tracking_error": active_std * np.sqrt(252),
+        "information_ratio": active_returns.mean() / active_std * np.sqrt(252) if active_std > 0 else None,
+        "switches": max(regimes - 1, 0),
+        "average_run": len(state) / regimes if regimes else None,
     }
 
 
@@ -820,6 +883,26 @@ final_values = {
     key: float(capital) * equity_curves[key].iloc[-1] / equity_curves[key].iloc[0]
     for key in selected_curves
 }
+baseline_result = None
+baseline_equity = None
+baseline_metrics = {}
+baseline_worst = None
+baseline_final_value = None
+if show_strategy and not baseline:
+    baseline_inputs = {key: value for key, value in BASELINE.items() if key != "rebalance_period"}
+    try:
+        baseline_result = run_scenario(prices_data["close"], **baseline_inputs, rebalance_weeks=None)
+    except (ValueError, np.linalg.LinAlgError):
+        pass  # The selected schedule can be viable on a history too short for the baseline.
+    if baseline_result is not None:
+        baseline_equity = baseline_result["strategy"]["equity"]["Equity"]
+        baseline_metrics = ml.performance_metrics(
+            baseline_equity, baseline_result["spy"], baseline_result["rf_daily"]
+        )
+        baseline_worst = ml.rolling_outcomes(
+            baseline_equity, baseline_result["spy"]
+        )["summary"].at["Worst", "Strategy"]
+        baseline_final_value = BASELINE["capital"] * baseline_equity.iloc[-1] / baseline_equity.iloc[0]
 
 # --------------------------------------------------------------------------- #
 # Header and chart
@@ -850,31 +933,35 @@ headline = payload["metrics"]
 spy_metrics = curve_metrics.get("spy", {})
 with st.container(key="overview"):
     if show_strategy:
-        growth_stat, risk_stat, sharpe_stat, value_stat = st.columns(4)
+        growth_stat, risk_stat, sharpe_stat, value_stat = [col.container(gap=None) for col in st.columns(4)]
         growth_stat.metric(
             "CAGR, net",
             format_metric(headline["CAGR"], ".2%"),
             help="Compound annual growth rate after transaction costs.",
             **spy_delta(headline["CAGR"], spy_metrics.get("CAGR"), "pp"),
         )
+        show_baseline_delta(growth_stat, headline["CAGR"], baseline_metrics.get("CAGR"), "pp")
         risk_stat.metric(
             "Max drawdown",
             format_metric(headline["MaxDrawdown"], ".2%"),
             help=f"{headline['MaxDrawdownPeak']} to {headline['MaxDrawdownTrough']}.",
             **spy_delta(headline["MaxDrawdown"], spy_metrics.get("MaxDrawdown"), "pp"),
         )
+        show_baseline_delta(risk_stat, headline["MaxDrawdown"], baseline_metrics.get("MaxDrawdown"), "pp")
         sharpe_stat.metric(
             "Sharpe ratio",
             format_metric(headline["Sharpe"], ".2f"),
             help="Annualized excess return per unit of risk.",
             **spy_delta(headline["Sharpe"], spy_metrics.get("Sharpe")),
         )
+        show_baseline_delta(sharpe_stat, headline["Sharpe"], baseline_metrics.get("Sharpe"))
         value_stat.metric(
             "Final value",
             f"${final_values['strategy']:,.0f}",
             help=f"Portfolio value from ${capital:,.0f} starting capital.",
             **spy_delta(final_values["strategy"], final_values.get("spy"), "$"),
         )
+        show_baseline_delta(value_stat, final_values["strategy"], baseline_final_value, "$")
 
 factor_chart(
     payload=payload,
@@ -936,7 +1023,13 @@ if factor_stats:
         else "not statistically significant"
     )
     alpha_kpi_label = "Alpha, FF5+MOM"
-    alpha_kpi_value = f"{strategy_alpha['alpha']:.2%}"
+    alpha_kpi_value = strategy_alpha["alpha"]
+    baseline_alpha = None
+    if baseline_equity is not None:
+        try:
+            baseline_alpha = fm.ff5_momentum_regression(baseline_equity.pct_change(), factors)["alpha"]
+        except (ValueError, np.linalg.LinAlgError):
+            pass  # Keep the comparison on the same alpha model.
     alpha_kpi_help = (
         f"Annualized FF5 + momentum intercept; t = {strategy_alpha['alpha_t']:.2f}, "
         f"{strategy_sig_text} at the 5% level. "
@@ -946,7 +1039,8 @@ else:
     strategy_alpha = None
     static_alpha = None
     alpha_kpi_label = "Alpha vs SPY (CAPM)"
-    alpha_kpi_value = format_metric(headline["Alpha"], ".2%")
+    alpha_kpi_value = headline["Alpha"]
+    baseline_alpha = baseline_metrics.get("Alpha")
     alpha_kpi_help = (
         f"Annualized CAPM intercept, t = {format_metric(headline['AlphaT'], '.2f')}. "
         "The Fama-French factors were unavailable."
@@ -996,26 +1090,33 @@ with tab_perf:
         strategy_worst = curve_rolling["strategy"]["Worst"]
         spy_worst = curve_rolling.get("spy", {}).get("Worst")
         with st.container(key="performance-metrics"):
-            c1, c2, c3, c4, c5 = st.columns(5)
+            c1, c2, c3, c4, c5 = [col.container(gap=None) for col in st.columns(5)]
             c1.metric(
                 "Volatility",
                 format_metric(headline["Volatility"], ".2%"),
                 help="Annualized standard deviation of daily returns.",
                 **spy_delta(headline["Volatility"], spy_metrics.get("Volatility"), "pp", lower_is_better=True),
             )
+            show_baseline_delta(
+                c1, headline["Volatility"], baseline_metrics.get("Volatility"), "pp", lower_is_better=True
+            )
             c2.metric("Beta vs SPY", format_metric(headline["Beta"], ".2f"), help="Daily regression slope.")
-            c3.metric(alpha_kpi_label, alpha_kpi_value, help=alpha_kpi_help)
+            show_baseline_delta(c2, headline["Beta"], baseline_metrics.get("Beta"), directional_only=True)
+            c3.metric(alpha_kpi_label, format_metric(alpha_kpi_value, ".2%"), help=alpha_kpi_help)
+            show_baseline_delta(c3, alpha_kpi_value, baseline_alpha, "pp")
             c4.metric(
                 "IR vs SPY",
                 format_metric(headline["InformationRatio"], ".2f"),
                 help="Active return per unit of tracking error vs SPY.",
             )
+            show_baseline_delta(c4, headline["InformationRatio"], baseline_metrics.get("InformationRatio"))
             c5.metric(
                 "Worst 24 months",
                 format_metric(strategy_worst, ".2%"),
                 help="Worst overlapping 24-month return in the sample.",
                 **spy_delta(strategy_worst, spy_worst, "pp"),
             )
+            show_baseline_delta(c5, strategy_worst, baseline_worst, "pp")
 
     if selected_curves:
         alpha_text = {}
@@ -1109,21 +1210,18 @@ with tab_perf:
         st.subheader("Strategy vs static mix")
         metrics = curve_metrics["strategy"]
         static_metrics = curve_metrics["static"]
-        strategy_returns = equity_curves["strategy"].pct_change().dropna()
-        static_returns = equity_curves["static"].pct_change().dropna()
-        active_returns = strategy_returns - static_returns
-        correlation = strategy_returns.corr(static_returns)
-        active_std = active_returns.std(ddof=1)
-        tracking_error = active_std * np.sqrt(252)
+        mix = static_mix_stats(result)
+        baseline_mix = static_mix_stats(baseline_result) if baseline_result is not None else {}
+        average_run = mix["average_run"]
+        average_months = average_run
+        if rebalance_weeks is not None and average_run is not None:
+            average_months = average_run * rebalance_weeks * 12 / 52
         ir_static = (
-            format_metric(active_returns.mean() / active_std * np.sqrt(252), ".2f")
-            if active_std > 0
+            format_metric(mix["information_ratio"], ".2f")
+            if mix["information_ratio"] is not None
             else "— (zero tracking error)"
         )
-        state = result["state"]
-        switches = int((state != state.shift()).sum() - 1)
-        average_run = len(state) / (switches + 1)
-        counts = state.value_counts()
+        counts = result["state"].value_counts()
         average_weight_gap = float(
             (result["strategy"]["weights"] - result["static"]["weights"]).abs().sum(axis=1).mean()
         )
@@ -1152,11 +1250,20 @@ with tab_perf:
         )
         st.dataframe(compare, width="stretch")
 
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Daily return correlation", f"{correlation:.2f}")
-        c2.metric("Tracking error vs static", f"{tracking_error:.2%}")
-        c3.metric("Regime switches", switches)
-        c4.metric("Average regime", f"{average_run:.1f} {regime_unit}")
+        c1, c2, c3, c4 = [col.container(gap=None) for col in st.columns(4)]
+        c1.metric("Daily return correlation", format_metric(mix["correlation"], ".2f"))
+        show_baseline_delta(c1, mix["correlation"], baseline_mix.get("correlation"), directional_only=True)
+        c2.metric("Tracking error vs static", format_metric(mix["tracking_error"], ".2%"))
+        show_baseline_delta(c2, mix["tracking_error"], baseline_mix.get("tracking_error"), "pp", directional_only=True)
+        c3.metric("Regime switches", mix["switches"])
+        show_baseline_delta(c3, mix["switches"], baseline_mix.get("switches"), precision=0, directional_only=True)
+        average_run_text = f"{average_run:.1f} {regime_unit}" if average_run is not None else "—"
+        c4.metric("Average regime", average_run_text)
+        show_baseline_delta(
+            c4, average_months, baseline_mix.get("average_run"), "months", precision=1, directional_only=True
+        )
+        if rebalance_weeks is not None and baseline_mix.get("average_run") is not None:
+            c4.caption("Weekly checks are converted to months for the baseline comparison.")
         st.caption(
             f"{regime_unit.capitalize()} risk-on / risk-off: **{int(counts.get(1, 0))} / {int(counts.get(0, 0))}** · "
             f"average absolute weight difference: **{average_weight_gap:.1%}** · "
