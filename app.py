@@ -54,7 +54,6 @@ st.markdown(
         --dashboard-border: #d3d2ca;
         --dashboard-accent: #bb5a38;
         --dashboard-accent-text: #874225;
-        --dashboard-accent-fill: #f1e2d9;
     }
     .stApp {background: var(--dashboard-paper); color: var(--dashboard-ink);}
     [data-testid="stHeader"] {background: var(--dashboard-paper); z-index: 1000;}
@@ -145,12 +144,6 @@ st.markdown(
         }
     }
     [data-testid="stDataFrame"] {border: 1px solid var(--dashboard-border); border-radius: 10px;}
-    .st-key-trade-log .stDataFrameGlideDataEditor:has(canvas[data-testid="data-grid-canvas"]) {isolation: isolate;}
-    /* Streamlit draws this header on canvas. Tint it without intercepting clicks. */
-    .st-key-trade-log .stDataFrameGlideDataEditor:has(canvas[data-testid="data-grid-canvas"])::after {
-        content: ""; position: absolute; inset: 0 0 auto; height: 2.1875rem; z-index: 1;
-        background: var(--dashboard-accent-fill); mix-blend-mode: darken; pointer-events: none;
-    }
     [data-testid="stExpander"] {background: var(--dashboard-panel); border-radius: 9px;}
     .stButton button {
         background: var(--dashboard-surface); color: var(--dashboard-ink); border: 1px solid #bab5a6;
@@ -168,7 +161,7 @@ st.markdown(
         color: #514d3e; background: var(--dashboard-panel); border: 1px solid var(--dashboard-border);
         border-radius: 99px; padding: .24rem .65rem; font-size: .75rem; font-weight: 700;
     }
-    .scenario-state.custom {color: var(--dashboard-accent-text); background: var(--dashboard-accent-fill); border-color: #d9b8a8;}
+    .scenario-state.custom {color: var(--dashboard-accent-text); background: #f1e2d9; border-color: #d9b8a8;}
     .scenario-summary p {margin: 0; color: var(--dashboard-muted); font-size: .78rem; font-variant-numeric: tabular-nums;}
     div[data-testid="stAlert"] {border-radius: 9px;}
     @media (max-width: 900px) {
@@ -1228,19 +1221,18 @@ with tab_trades:
         trade_log = show.style.map(action_colors.get, subset=["Action"]).format(
             {column: "${:,.2f}" for column in ("Price", "Notional", "Fee")}
         )
-        with st.container(key="trade-log"):
-            st.dataframe(
-                trade_log,
-                column_config={
-                    "SignalDate": "Signal Date",
-                    "ExecDate": "Execution Date",
-                    "Price": "Price (USD/share)",
-                    "Notional": "Notional (USD)",
-                    "Fee": "Fee (USD)",
-                },
-                width="stretch",
-                hide_index=True,
-            )
+        st.dataframe(
+            trade_log,
+            column_config={
+                "SignalDate": "Signal Date",
+                "ExecDate": "Execution Date",
+                "Price": "Price (USD/share)",
+                "Notional": "Notional (USD)",
+                "Fee": "Fee (USD)",
+            },
+            width="stretch",
+            hide_index=True,
+        )
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Trades", tr["Trades"])
