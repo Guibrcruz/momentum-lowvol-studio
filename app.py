@@ -132,7 +132,7 @@ st.markdown(
         min-height: 3rem; padding: .5rem .875rem;
         color: var(--dashboard-muted); font-size: 1rem; font-weight: 600;
     }
-    .stTabs [role="tab"] p {color: inherit; font-size: inherit; line-height: 1.25;}
+    .stTabs [role="tab"] p {color: inherit; font-size: 1rem; line-height: 1.25;}
     .stTabs [role="tab"][aria-selected="true"] {color: var(--dashboard-accent-text);}
     @container (max-width: 34rem) {
         .stTabs [role="tablist"] {
