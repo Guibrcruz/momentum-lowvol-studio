@@ -164,7 +164,7 @@ st.html(
         --allocation-mtum: #285c9c;
         --allocation-usmv: #784e9c;
         --allocation-cash: #67655c;
-        max-width: 36rem; margin: 0; padding: .85rem 1rem 1rem;
+        margin: 0; padding: .85rem 1rem 1rem;
         background: var(--dashboard-surface); border: 1px solid var(--dashboard-border); border-radius: 10px;
     }
     .allocation-summary {
@@ -181,7 +181,7 @@ st.html(
     }
     .allocation-chart {display: grid; justify-items: center; align-content: start; gap: .6rem;}
     .allocation-label {color: var(--dashboard-ink); font-size: .93rem; font-weight: 650;}
-    .allocation-donut {position: relative; width: min(100%, 8.25rem); aspect-ratio: 1; border-radius: 50%;}
+    .allocation-donut {position: relative; width: min(100%, 9.5rem); aspect-ratio: 1; border-radius: 50%;}
     .allocation-donut::after {
         content: ""; position: absolute; inset: 24%; border-radius: 50%; background: var(--dashboard-surface);
     }
