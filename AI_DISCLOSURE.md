@@ -20,7 +20,7 @@ The idea for the strategy is entirely our credit. Several ideas were tested usin
 
 Hedging was a strong word, but is what we described to DeepSeek. After testing the idea we thought "divesification" was a better way to describe it.
 
-DeepSeek's code can be a bit spaghetti. We opted to use it for the beginning because it works at lightning speed and allowed us to test several ideas quickly. As such, we then used Codex mainly to clean the code (removing unused functions, variables, inefficient code, etc.) and to create the app.
+We opted to use Deepseek for the beginning because it works very fast and allowed us to test several ideas quickly. As such, we then used Codex mainly to clean the code (removing unused functions, variables, inefficient code, etc.) and to create the app.
 
 Note that even with the use of AI tools, we were still present in every stage, providing feedback, critiques, and forcing our ideas into our AI tools even if they disagreed.
 
