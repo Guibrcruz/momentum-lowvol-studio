@@ -1,24 +1,22 @@
-# Group CD: Momentum x Low volatility factor hedging.
+# Momentum × Low Vol — Dynamic Factor Allocation
 
-Guilherme Cruz, Joana Alvez, Gabriel Conceição, Luís Moreira, Miguel Monteiro, Francisco Correia
+**Group CD**
+
+Guilherme Cruz, Joana Alves, Gabriel Conceição, Luís Moreira, Miguel Monteiro, Francisco Correia
 
 Live app: https://momentum-lowvol-studio.streamlit.app
 GitHub repo: https://github.com/Guibrcruz/momentum-lowvol-studio
 
-Strategy Jupytr notebook: momentum_lowvol.ipynb
+[Strategy Jupyter notebook](notebook/momentum_lowvol.ipynb)
 
 ## Idea
 
-Similar to what AQR does, we created a strategy that trades ETFs tracking two factors:
+The strategy dynamically allocates between two factor ETFs.
 
 - USMV for low volatility
 - MTUM for momentum
 
-The idea came from the recent reversal in Momentum throughout October, which also weighed heavily on the S&P 500. During this time, minimum variance outperformed, hence why we explored these two factors.
-
-We portflio using both, that switches its allocations between the two based on risk.
-
-The main risk we identified was momentum reversals (as happened recently), so we opted to use MTUM's drawdown as our signal. We settled for the following rules for the target allocation (MTUM/USMV):
+The October 2026 momentum reversal motivated the strategy. The portfolio uses MTUM's drawdown to adjust its target weights between momentum and low volatility. The weights below are listed in MTUM/USMV order.
 
 - Switch to 30/70 (risk-off) when MTUM's adjusted month-end close is at least 10% below the highest of its last six completed month-end closes.
 - Risk-on: 70/30. Default state. Once in risk-off, only switches back if drawdown recovers to at least -5%.
@@ -39,14 +37,14 @@ The strategy restores its target weights at each scheduled execution, including 
 
 The sample period runs from 2 January 2014 to 27 November 2026.
 
-Returns are loaded starting in 3 June 2013 to get the  six-month lookback period for the strategy's first signal.
+Price data starts on 3 June 2013 to provide the six-month lookback for the first signal.
 
 
 ## Alpha model
 
-Given our strategy tracks two commonly used factors (momentum and minimum variance), which are well known to explain returns, we used a Fama-French FF5 model + momentum to assess our risk-adjusted returns, rather than optiing for capm.
+We estimate factor-adjusted alpha using the Fama–French five-factor model augmented with momentum.
 
-With out default parameters, we it not to be statistically different from 0 (-0,07% with  t=-0.05). This is to be expected, and shows some robustness in our results.
+Under the baseline settings, the estimated annualized alpha is −0.07% (t-statistic: −0.05). The regression provides little evidence that alpha differs from zero. The notebook evaluates robustness separately through sensitivity tests for transaction costs, execution lag, lookback length, and the drawdown stop.
 
 ## Quick start
 

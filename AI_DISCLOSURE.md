@@ -4,7 +4,7 @@ DeepSeek v4.1 Flash 1017, via OpencodeGo:
 
 - Used for writing the code of the strategy.
 
-Codex:
+Codex (GPT-6.2 Sol and GPT-6.2 Astra):
 
 - Used for reviewing and simplifying the code
 - Used for assisting with data analysis and final checks against the written report
