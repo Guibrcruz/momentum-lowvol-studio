@@ -212,14 +212,6 @@ st.html(
         .st-key-risk-history [data-testid="stHorizontalBlock"] {flex-direction: column;}
         .st-key-risk-history [data-testid="stColumn"] {width: 100% !important; flex: auto;}
     }
-    .st-key-signal-history-table [data-testid="stTable"] {max-height: 25rem; overflow: auto; border-radius: 10px;}
-    /* Streamlit applies alignment inline for st.table cells. */
-    .st-key-signal-history-table :is(th, td) {text-align: center !important; padding: .45rem .4rem;}
-    .st-key-signal-history-table :is(th, td) p {font-size: .875rem; line-height: 1.4;}
-    .st-key-signal-history-table thead th p {font-weight: 650;}
-    .st-key-signal-history-table thead th {position: sticky; top: 0; z-index: 1; background: #f5f6f7;}
-    .st-key-signal-history-table tbody tr:nth-child(odd) {background: var(--dashboard-surface);}
-    .st-key-signal-history-table tbody tr:nth-child(even) {background: var(--dashboard-panel);}
     [data-testid="stExpander"] {background: var(--dashboard-panel); border-radius: 9px;}
     .stButton button {
         background: var(--dashboard-surface); color: var(--dashboard-ink); border: 1px solid #bab5a6;
@@ -1353,7 +1345,7 @@ with tab_risk:
         changes = signal_state[signal_state != signal_state.shift()]
         switch_rows = [
             {
-                "Signal date": f"{d:%d %b %Y}",
+                "Date": d.date(),
                 "State": "Risk-on" if int(value) == 1 else "Risk-off",
                 "MTUM drawdown": f"{signal_dd.loc[d]:.2%}",
             }
@@ -1380,8 +1372,16 @@ with tab_risk:
                 )
             with signals_col:
                 st.markdown("#### Signal history")
-                with st.container(key="signal-history-table"):
-                    st.table(pd.DataFrame(switch_rows), hide_index=True)
+                show_comparison_table(
+                    pd.DataFrame(switch_rows),
+                    row_label=None,
+                    columns={
+                        "Date": st.column_config.DateColumn("Signal date", format="DD MMM YYYY", alignment="left"),
+                        "State": st.column_config.Column(alignment="left"),
+                        "MTUM drawdown": st.column_config.Column(alignment="left"),
+                    },
+                    height="auto",
+                )
                 st.caption(
                     "The rule uses scheduled closes and orders follow the execution lag. "
                     "The portfolio can suffer larger drawdowns between checks because both sleeves hold equities."
