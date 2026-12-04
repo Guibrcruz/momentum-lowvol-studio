@@ -3,7 +3,6 @@
 DeepSeek v4.1 Flash 1017, via OpencodeGo:
 
 - Used for writing the code of the strategy.
-- Suggested the momentum drawdown stop rule we used
 
 Codex:
 
