@@ -7,6 +7,7 @@ scenario is the 70/30 MTUM/USMV pair with a 10% stop and a 5% re-risk level.
 from __future__ import annotations
 
 from datetime import date
+from html import escape
 
 import numpy as np
 import pandas as pd
@@ -176,6 +177,50 @@ st.html(
         }
     }
     [data-testid="stDataFrame"] {border: 1px solid var(--dashboard-border); border-radius: 10px;}
+    .performance-comparison {
+        overflow-x: auto; border: 1px solid var(--dashboard-border); border-radius: 10px;
+        background: var(--dashboard-surface);
+    }
+    .performance-comparison:focus-visible {outline: 2px solid var(--dashboard-accent); outline-offset: 3px;}
+    .performance-comparison table {
+        width: 100%; border-spacing: 0; color: var(--dashboard-ink);
+        font-size: .9rem; font-variant-numeric: tabular-nums;
+    }
+    .performance-comparison :is(th, td) {padding: .5rem .85rem; border-bottom: 1px solid #e8e5db;}
+    .performance-comparison thead th {padding-block: .72rem; background: var(--dashboard-panel); font-weight: 700;}
+    .performance-comparison :is(thead th, td) {text-align: right; white-space: nowrap;}
+    .performance-comparison :is(th[scope="row"], th:first-child) {text-align: left;}
+    .performance-comparison :is(th[scope="row"], thead th:first-child) {
+        position: sticky; left: 0; z-index: 1; min-width: 13.5rem;
+    }
+    .performance-comparison th[scope="row"] {font-weight: 550;}
+    .performance-comparison td {min-width: 7rem;}
+    .performance-comparison tbody tr {--row-fill: var(--dashboard-surface); --strategy-fill: #edf4ef;}
+    .performance-comparison tbody tr:hover {--row-fill: #f0eee6; --strategy-fill: #e2eee7;}
+    .performance-comparison tbody :is(th[scope="row"], td) {background: var(--row-fill);}
+    .performance-comparison thead th[data-series="strategy"] {background: #deebe4; color: #24564e;}
+    .performance-comparison tbody td[data-series="strategy"] {
+        background: var(--strategy-fill); color: #24564e; font-weight: 650;
+    }
+    .performance-comparison tbody th[scope="rowgroup"] {
+        background: #f0eee5; color: var(--dashboard-muted);
+        font-size: .8rem; font-weight: 700;
+    }
+    .performance-comparison tbody:last-child tr:last-child > * {border-bottom: 0;}
+    .performance-swatch {
+        display: inline-block; width: .5rem; height: .5rem; margin-right: .4rem;
+        border-radius: 50%; background: var(--series-color); vertical-align: .04em;
+    }
+    .performance-comparison [data-series="strategy"] {--series-color: #007269;}
+    .performance-comparison [data-series="static"] {--series-color: #a95421;}
+    .performance-comparison [data-series="spy"] {--series-color: #67655c;}
+    .performance-comparison [data-series="mtum"] {--series-color: #285c9c;}
+    .performance-comparison [data-series="usmv"] {--series-color: #784e9c;}
+    @container (max-width: 39rem) {
+        .performance-comparison :is(th, td) {padding-inline: .6rem;}
+        .performance-comparison :is(th[scope="row"], thead th:first-child) {min-width: 9.75rem;}
+        .performance-comparison td {min-width: 6rem;}
+    }
     .allocation-figure {
         --allocation-mtum: #285c9c;
         --allocation-usmv: #784e9c;
@@ -460,6 +505,39 @@ def show_comparison_table(
         hide_index=row_label is None,
         column_config=column_config,
     )
+
+
+def show_performance_comparison(
+    table: pd.DataFrame, selected_curves: list[str], groups: dict[str, tuple[str, ...]]
+) -> None:
+    columns = list(zip(table.columns, selected_curves))
+    column_headers = "".join(
+        f'<th scope="col" data-series="{key}"><span class="performance-swatch" aria-hidden="true"></span>'
+        f'{escape(label)}</th>'
+        for label, key in columns
+    )
+    sections = []
+    for group, measures in groups.items():
+        rows = [f'<tr><th scope="rowgroup" colspan="{len(columns) + 1}">{escape(group)}</th></tr>']
+        for measure in measures:
+            cells = "".join(
+                f'<td data-series="{key}">{escape(table.at[measure, label])}</td>' for label, key in columns
+            )
+            rows.append(f'<tr><th scope="row">{escape(measure)}</th>{cells}</tr>')
+        sections.append('<tbody>' + "".join(rows) + '</tbody>')
+
+    st.html(
+        '<div class="performance-comparison" role="region" aria-label="Portfolio performance comparison" tabindex="0">'
+        '<table aria-label="Portfolio performance comparison"><thead><tr><th scope="col">Measure</th>'
+        f'{column_headers}</tr></thead>'
+        + "".join(sections)
+        + '</table></div>'
+    )
+
+
+@st.dialog("Performance data", width="large")
+def show_performance_data(table: pd.DataFrame) -> None:
+    show_comparison_table(table)
 
 
 def show_allocation_figure(target: pd.Series, current: pd.Series, *, risk_on: bool, as_of: date) -> None:
@@ -1193,6 +1271,15 @@ with tab_perf:
     if selected_curves:
         perf_columns = {}
         static_label = f"Static {int(mtum_weight)}/{100 - int(mtum_weight)}"
+        alpha_label = "Alpha, annualized (FF5 + MOM)" if factor_stats else "Alpha vs SPY (CAPM fallback)"
+        groups = {
+            "Returns": ("CAGR", "Average annual return (arithmetic)", "Final value"),
+            "Risk": (
+                "Volatility", "Maximum drawdown", "Worst 24-month return", "Beta vs SPY (daily slope)",
+                "Tracking error vs SPY",
+            ),
+            "Risk-adjusted performance": ("Sharpe ratio", "Information ratio vs SPY", alpha_label),
+        }
         for key, measures in curve_metrics.items():
             if factor_stats:
                 alpha = factor_stats[key]["alpha"]
@@ -1205,37 +1292,25 @@ with tab_perf:
                 if alpha is not None else "—"
             )
             label = static_label if key == "static" else CURVE_LABELS[key]
-            perf_columns[label] = [
-                format_metric(measures["CAGR"], ".2%"),
-                format_metric(measures["ArithmeticReturn"], ".2%"),
-                format_metric(measures["Volatility"], ".2%"),
-                format_metric(measures["Sharpe"], ".2f"),
-                format_metric(measures["Beta"], ".2f"),
-                alpha_text,
-                format_metric(measures["InformationRatio"], ".2f"),
-                format_metric(measures["TrackingError"], ".2%") if key != "spy" else "—",
-                format_metric(measures["MaxDrawdown"], ".2%"),
-                format_metric(curve_rolling[key]["Worst"], ".2%"),
-                "$" + format(final_values[key], ",.0f"),
-            ]
-        perf = pd.DataFrame(
-            perf_columns,
-            index=[
-                "CAGR",
-                "Average annual return (arithmetic)",
-                "Volatility",
-                "Sharpe",
-                "Beta vs SPY (daily slope)",
-                "Alpha, FF5 + momentum (annualized)" if factor_stats else "Alpha vs SPY (CAPM fallback)",
-                "Information ratio vs SPY",
-                "Tracking error vs SPY",
-                "Maximum drawdown",
-                "Worst 24-month return",
-                "Final value",
-            ],
-        )
-        show_comparison_table(perf)
-        st.caption(f"Final values use {capital:,.0f} USD of starting capital.")
+            perf_columns[label] = {
+                "CAGR": format_metric(measures["CAGR"], ".2%"),
+                "Average annual return (arithmetic)": format_metric(measures["ArithmeticReturn"], ".2%"),
+                "Final value": f"${final_values[key]:,.0f}",
+                "Volatility": format_metric(measures["Volatility"], ".2%"),
+                "Maximum drawdown": format_metric(measures["MaxDrawdown"], ".2%"),
+                "Worst 24-month return": format_metric(curve_rolling[key]["Worst"], ".2%"),
+                "Beta vs SPY (daily slope)": format_metric(measures["Beta"], ".2f"),
+                "Tracking error vs SPY": format_metric(measures["TrackingError"], ".2%") if key != "spy" else "—",
+                "Sharpe ratio": format_metric(measures["Sharpe"], ".2f"),
+                "Information ratio vs SPY": format_metric(measures["InformationRatio"], ".2f"),
+                alpha_label: alpha_text,
+            }
+        perf = pd.DataFrame(perf_columns)
+        show_performance_comparison(perf, selected_curves, groups)
+        with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+            st.caption(f"Final values use {capital:,.0f} USD of starting capital.")
+            if st.button("Table tools", icon=":material/table_view:", type="tertiary", key="performance-table-tools"):
+                show_performance_data(perf)
 
         if factor_stats:
             st.subheader("Factor exposures")
