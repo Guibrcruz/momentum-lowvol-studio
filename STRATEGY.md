@@ -117,8 +117,8 @@ in a broad selloff.
 
 ## Baseline results
 
-The notebook reproduces the performance measures for the strategy and its
-comparators. [Baseline results](README.md#baseline-results) · [Notebook](notebook/momentum_lowvol.ipynb)
+The [notebook](notebook/momentum_lowvol.ipynb) reproduces the performance measures
+for the strategy and its comparators.
 
 2026 year to date through 27 November: strategy **+15.81%**, static **+5.22%**,
 SPY **+7.64%**. The stop fired at the end of July 2026 and the pair stayed
