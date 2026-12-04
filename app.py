@@ -1376,8 +1376,9 @@ with tab_risk:
                     pd.DataFrame(switch_rows),
                     row_label=None,
                     columns={
-                        "Date": st.column_config.DateColumn("Signal date", format="DD MMM YYYY", alignment="left"),
-                        "State": st.column_config.Column(alignment="left"),
+                        "Date": st.column_config.DateColumn("Signal date", format="DD MMM YYYY", alignment="center"),
+                        "State": st.column_config.Column(alignment="center"),
+                        "MTUM drawdown": st.column_config.Column(alignment="center"),
                     },
                     height="auto",
                 )
