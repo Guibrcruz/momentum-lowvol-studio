@@ -535,11 +535,6 @@ def show_performance_comparison(
     )
 
 
-@st.dialog("Performance data", width="large")
-def show_performance_data(table: pd.DataFrame) -> None:
-    show_comparison_table(table)
-
-
 def show_allocation_figure(target: pd.Series, current: pd.Series, *, risk_on: bool, as_of: date) -> None:
     regime = "Risk-on" if risk_on else "Risk-off"
     charts = []
@@ -1307,10 +1302,7 @@ with tab_perf:
             }
         perf = pd.DataFrame(perf_columns)
         show_performance_comparison(perf, selected_curves, groups)
-        with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-            st.caption(f"Final values use {capital:,.0f} USD of starting capital.")
-            if st.button("Table tools", icon=":material/table_view:", type="tertiary", key="performance-table-tools"):
-                show_performance_data(perf)
+        st.caption(f"Final values use {capital:,.0f} USD of starting capital.")
 
         if factor_stats:
             st.subheader("Factor exposures")
