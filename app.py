@@ -139,17 +139,20 @@ st.html(
     :is(.st-key-overview, .st-key-performance-metrics, .st-key-trade-stats) [data-testid="stColumn"] {
         width: auto !important; min-width: 0;
     }
-    :is(.st-key-risk-drawdowns, .st-key-risk-rolling) [data-testid="stHorizontalBlock"] {
+    :is(.st-key-risk-drawdowns, .st-key-risk-rolling, .st-key-factor-exposures) [data-testid="stHorizontalBlock"] {
         display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .85rem 1rem;
     }
     .st-key-risk-rolling [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(4, minmax(0, 1fr));}
+    .st-key-factor-exposures [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(3, minmax(0, 1fr));}
     @container (max-width: 37rem) {
-        .st-key-risk-rolling [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(2, minmax(0, 1fr));}
+        :is(.st-key-risk-rolling, .st-key-factor-exposures) [data-testid="stHorizontalBlock"] {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
     }
-    :is(.st-key-risk-drawdowns, .st-key-risk-rolling) [data-testid="stColumn"] {
+    :is(.st-key-risk-drawdowns, .st-key-risk-rolling, .st-key-factor-exposures) [data-testid="stColumn"] {
         width: auto !important; min-width: 0;
     }
-    :is(.st-key-risk-drawdowns, .st-key-risk-rolling) [data-testid="stMetricValue"] {
+    :is(.st-key-risk-drawdowns, .st-key-risk-rolling, .st-key-factor-exposures) [data-testid="stMetricValue"] {
         font-size: clamp(1.45rem, 2.4vw, 2.05rem);
     }
     .stTabs {container-type: inline-size;}
@@ -1188,7 +1191,6 @@ with tab_perf:
             show_baseline_delta(c5, strategy_worst, baseline_worst, "pp")
 
     if selected_curves:
-        alpha_text = {}
         perf_columns = {}
         static_label = f"Static {int(mtum_weight)}/{100 - int(mtum_weight)}"
         for key, measures in curve_metrics.items():
@@ -1198,7 +1200,7 @@ with tab_perf:
             else:
                 alpha = measures["Alpha"] if key != "spy" else None
                 alpha_t = measures["AlphaT"]
-            alpha_text[key] = (
+            alpha_text = (
                 f"{format_metric(alpha, '.2%')} (t {format_metric(alpha_t, '.2f')})"
                 if alpha is not None else "—"
             )
@@ -1209,7 +1211,7 @@ with tab_perf:
                 format_metric(measures["Volatility"], ".2%"),
                 format_metric(measures["Sharpe"], ".2f"),
                 format_metric(measures["Beta"], ".2f"),
-                alpha_text[key],
+                alpha_text,
                 format_metric(measures["InformationRatio"], ".2f"),
                 format_metric(measures["TrackingError"], ".2%") if key != "spy" else "—",
                 format_metric(measures["MaxDrawdown"], ".2%"),
@@ -1237,23 +1239,40 @@ with tab_perf:
 
         if factor_stats:
             st.subheader("Factor exposures")
-            exposure_columns = {}
+            primary_key = selected_curves[0]
+            peer_keys = selected_curves[1:]
+            exposure_specs = {
+                **{factor: (fm.FACTOR_LABELS[factor], "+.2f", "+.1f") for factor in fm.FACTOR_COLUMNS},
+                "alpha": ("Alpha, annualized", ".2%", ".2f"),
+                "r2": ("R²", ".3f", None),
+                "n": ("Observations", ",d", None),
+            }
+            exposures = {}
             for key in selected_curves:
                 stats = factor_stats[key]
-                exposure_columns[CURVE_LABELS[key]] = [
-                    f"{stats['betas'][factor]:+.2f} (t {stats['t_stats'][factor]:+.1f})"
-                    for factor in fm.FACTOR_COLUMNS
-                ] + [alpha_text[key], f"{stats['r2']:.3f}", f"{stats['n']:,}"]
-            exposure = pd.DataFrame(
-                exposure_columns,
-                index=[fm.FACTOR_LABELS[key] for key in fm.FACTOR_COLUMNS]
-                + ["Alpha, annualized", "R²", "Observations"],
-            )
-            show_comparison_table(exposure, "Factor")
-            sample = factor_stats[selected_curves[0]]
+                exposures[key] = {
+                    **{factor: (stats["betas"][factor], stats["t_stats"][factor]) for factor in fm.FACTOR_COLUMNS},
+                    "alpha": (stats["alpha"], stats["alpha_t"]),
+                    "r2": (stats["r2"], None),
+                    "n": (stats["n"], None),
+                }
+            st.caption(f"Headline values for **{CURVE_LABELS[primary_key]}**.")
+            with st.container(key="factor-exposures"):
+                columns = st.columns(len(exposure_specs))
+                for (measure, (label, spec, t_spec)), col in zip(exposure_specs.items(), columns):
+                    estimate, t_stat = exposures[primary_key][measure]
+                    with col.container(gap=None):
+                        st.metric(label, format_metric(estimate, spec))
+                        if t_spec is not None:
+                            st.caption(f"t-statistic {format_metric(t_stat, t_spec)}")
+                        for key in peer_keys:
+                            peer_estimate, peer_t = exposures[key][measure]
+                            detail = f" (t {format_metric(peer_t, t_spec)})" if t_spec is not None else ""
+                            st.caption(f"{CURVE_LABELS[key]} **{format_metric(peer_estimate, spec)}**{detail}")
+            sample = factor_stats[primary_key]
             st.caption(
                 "Daily excess returns regressed on the Fama-French five factors plus momentum. "
-                "Alpha is annualized and t-statistics are in parentheses. "
+                "Alpha is annualized. "
                 f"The factor sample runs from {sample['start']} to {sample['end']}."
             )
 
