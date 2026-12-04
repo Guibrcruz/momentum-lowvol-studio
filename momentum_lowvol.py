@@ -27,9 +27,8 @@ FACTOR_TICKERS = (MOMENTUM, LOW_VOL)
 FACTOR_BENCHMARK = "SPY"
 FACTOR_RF = "^IRX"
 FACTOR_START = "2014-01-01"
-# The Yahoo Finance API confirmed the final trading close for November 2026.
-FACTOR_END = "2026-11-30"
-FACTOR_LAST_CLOSE = "2026-11-30"
+FACTOR_END = "2026-11-27"
+FACTOR_LAST_CLOSE = FACTOR_END
 FACTOR_WARMUP_START = "2013-06-01"
 
 FACTOR_BASELINE = {
@@ -44,7 +43,7 @@ FACTOR_BASELINE = {
 
 def download_factor_data() -> dict:
     """Adjusted OHLC for MTUM, USMV, SPY and the risk-free proxy."""
-    # The sample ends at the documented close. FACTOR_END labels the month.
+    # Yahoo's end date is exclusive. Include the release valuation close.
     end_exclusive = (pd.Timestamp(FACTOR_LAST_CLOSE) + pd.Timedelta(days=1)).date().isoformat()
     return download_prices(
         FACTOR_TICKERS,
@@ -55,22 +54,25 @@ def download_factor_data() -> dict:
     )
 
 
-def monthly_closes(close: pd.DataFrame) -> pd.DataFrame:
-    """Completed month-end adjusted closes for the two factor sleeves.
+def completed_month_end_closes(close: pd.DataFrame) -> pd.DataFrame:
+    """Keep the last close of each completed month, using calendar month-end labels.
 
     Exclude a trailing partial month when the sample ends before its final
     weekday session. Earlier months remain included because later observations
     establish that those months have completed.
     """
-    monthly = close.loc[:, list(FACTOR_TICKERS)].resample("ME").last()
-    if not close.empty:
+    monthly = close.resample("ME").last()
+    if not monthly.empty:
         last_date = pd.Timestamp(close.index[-1]).normalize()
-        calendar_month_end = last_date + pd.offsets.MonthEnd(0)
-        expected_last_weekday = pd.offsets.BMonthEnd().rollback(calendar_month_end)
+        expected_last_weekday = pd.offsets.BMonthEnd().rollback(monthly.index[-1])
         if last_date < expected_last_weekday:
-            monthly = monthly.loc[monthly.index.to_period("M") < last_date.to_period("M")]
-    monthly.index = monthly.index.to_period("M").to_timestamp("M")
+            monthly = monthly.iloc[:-1]
     return monthly
+
+
+def monthly_closes(close: pd.DataFrame) -> pd.DataFrame:
+    """Return completed month-end adjusted closes for the two factor sleeves."""
+    return completed_month_end_closes(close.loc[:, list(FACTOR_TICKERS)])
 
 
 def weekly_signal_closes(close: pd.Series, weeks: int) -> pd.Series:

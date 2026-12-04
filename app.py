@@ -1,4 +1,4 @@
-"""MTUM-USMV Factor Diversification — Group CD's 2270 candidate dashboard.
+"""MTUM-USMV Factor Diversification — Group CD's 2270 research dashboard.
 
 The drawdown-stop rule and backtest live in ``momentum_lowvol.py``. This page
 only builds the visual payload, KPI cards, tables and controls. The default
@@ -40,6 +40,7 @@ MONTHLY_RETURN_BIN_WIDTH = 2  # Percentage points.
 APP_NAME = "MTUM-USMV Factor Diversification"
 GROUP_NAME = "Group CD"
 DATA_VERSION = ml.FACTOR_LAST_CLOSE
+FF5_MOMENTUM_END = "2026-09-30"
 
 st.set_page_config(
     page_title=APP_NAME,
@@ -249,7 +250,7 @@ st.html(
         gap: 1.15rem; margin-top: .8rem;
     }
     .allocation-chart {display: grid; justify-items: center; align-content: start; gap: .6rem;}
-    .allocation-label {color: var(--dashboard-ink); font-size: .93rem; font-weight: 650;}
+    .allocation-label {color: var(--dashboard-ink); font-size: .93rem; font-weight: 650; text-align: center;}
     .allocation-donut {position: relative; width: min(100%, 9.5rem); aspect-ratio: 1; border-radius: 50%;}
     .allocation-donut::after {
         content: ""; position: absolute; inset: 24%; border-radius: 50%; background: var(--dashboard-surface);
@@ -354,8 +355,11 @@ def load_inputs(data_version: str) -> dict:
 
 
 @st.cache_data(ttl=86400, show_spinner="Downloading Fama-French factors…")
-def load_factors() -> pd.DataFrame:
-    return fm.download_french_factors()
+def load_factors(end: str) -> pd.DataFrame:
+    factors = fm.download_french_factors().loc[:end]
+    if pd.Timestamp(end) not in factors.index:
+        raise ValueError(f"Fama-French factors are needed through {end} for the research sample.")
+    return factors
 
 
 @st.cache_data(show_spinner=False)
@@ -543,10 +547,13 @@ def show_performance_comparison(
     )
 
 
-def show_allocation_figure(target: pd.Series, current: pd.Series, *, risk_on: bool, as_of: date) -> None:
+def show_allocation_figure(
+    target: pd.Series, current: pd.Series, average: pd.Series, *, risk_on: bool, as_of: date
+) -> None:
     regime = "Risk-on" if risk_on else "Risk-off"
+    allocations = (("Target", target), ("Current (drifted)", current), ("Average (invested days)", average))
     charts = []
-    for label, allocation in (("Target", target), ("Current (drifted)", current)):
+    for label, allocation in allocations:
         holdings = [(ticker, float(allocation[ticker])) for ticker in TICKERS]
         cash = 1 - sum(weight for _, weight in holdings)
         if cash >= 0.00005:
@@ -569,7 +576,7 @@ def show_allocation_figure(target: pd.Series, current: pd.Series, *, risk_on: bo
             f'<div class="allocation-values">{values}</div></div>'
         )
     st.html(
-        '<figure class="allocation-figure" aria-label="Target and current strategy weights">'
+        '<figure class="allocation-figure" aria-label="Target, current and average strategy allocation">'
         '<figcaption class="allocation-summary">'
         f'<span class="allocation-regime {regime.lower()}">{regime}</span>'
         f'<span>As of {as_of:%d %b %Y}</span></figcaption>'
@@ -645,11 +652,7 @@ def show_baseline_delta(
 
 
 def monthly_return_distribution(curves: dict[str, pd.Series], selected: list[str]) -> dict:
-    closes = pd.DataFrame(curves)
-    monthly = closes.resample("ME").last()
-    last_date = closes.index[-1].normalize()
-    if last_date < pd.offsets.BMonthEnd().rollback(last_date + pd.offsets.MonthEnd(0)):
-        monthly = monthly.iloc[:-1]
+    monthly = ml.completed_month_end_closes(pd.DataFrame(curves))
     returns = monthly.pct_change(fill_method=None).mul(100)
     returns = returns.where(np.isfinite(returns)).dropna(how="all")
     if returns.empty:
@@ -682,7 +685,6 @@ def trade_summary(trades: pd.DataFrame, equity: pd.Series) -> dict:
             "Trades": 0,
             "Rebalances": 0,
             "TotalFees": 0.0,
-            "CostDrag": 0.0,
             "Turnover": 0.0,
             "AverageTrade": 0.0,
         }
@@ -691,7 +693,6 @@ def trade_summary(trades: pd.DataFrame, equity: pd.Series) -> dict:
         "Trades": int(len(trades)),
         "Rebalances": int(trades["ExecDate"].nunique()),
         "TotalFees": float(trades["Fee"].sum()),
-        "CostDrag": float(trades["Fee"].sum() / equity.mean()),
         "Turnover": float(trades["Notional"].sum() / equity.mean() / years) if years else 0.0,
         "AverageTrade": float(trades["Notional"].mean()),
     }
@@ -998,22 +999,23 @@ with st.container(key="header-menus", width="content", horizontal=True, vertical
 # --------------------------------------------------------------------------- #
 try:
     prices_data = load_inputs(DATA_VERSION)
-    result = run_scenario(
-        prices_data["close"],
-        int(mtum_weight),
-        int(derisk),
-        int(rerisk),
-        int(lookback),
-        float(cost),
-        int(lag),
-        float(capital),
-        rebalance_weeks,
-    )
+    scenario_inputs = {
+        "mtum_weight": int(mtum_weight),
+        "derisk": int(derisk),
+        "rerisk": int(rerisk),
+        "lookback": int(lookback),
+        "cost": float(cost),
+        "lag": int(lag),
+        "capital": float(capital),
+        "rebalance_weeks": rebalance_weeks,
+    }
+    result = run_scenario(prices_data["close"], **scenario_inputs)
 except Exception as exc:
     st.error(f"Could not run the backtest: {exc}")
     st.stop()
 
 equity = result["strategy"]["equity"]["Equity"]
+first_return = equity.index[1].date()
 equity_curves = {
     "strategy": equity,
     "static": result["static"]["equity"]["Equity"],
@@ -1077,7 +1079,7 @@ st.markdown(
     <div class="dashboard-header">
       <div class="dashboard-title">
         <h1>{APP_NAME}</h1>
-        <p>{GROUP_NAME} · MTUM and USMV · {pd.Timestamp(ml.FACTOR_START):%b %Y}–{last_close:%b %Y}</p>
+        <p>{GROUP_NAME} · MTUM and USMV · {first_return:%b %Y}–{last_close:%d %b %Y}</p>
       </div>
       <div class="scenario-summary">
         <span class="scenario-state {'baseline' if baseline else 'custom'}">
@@ -1154,7 +1156,7 @@ with st.container():
 factor_stats = {}
 factor_error = None
 try:
-    factors = load_factors()
+    factors = load_factors(FF5_MOMENTUM_END)
     factor_stats = {
         key: fm.ff5_momentum_regression(curve.pct_change(), factors)
         for key, curve in equity_curves.items()
@@ -1209,8 +1211,8 @@ if factor_stats:
         "**Alpha model:** alpha is the annualized intercept from a daily regression of excess "
         "returns on the six Fama-French factors: market (Mkt-RF), size (SMB), value (HML), "
         "profitability (RMW), investment (CMA) and momentum (Mom). The regression uses the "
-        "Fama-French daily risk-free rate. The factor files end "
-        f"{strategy_alpha['end']}, so the regression sample is {strategy_alpha['start']} to "
+        "Fama-French daily risk-free rate. The regression sample runs from "
+        f"{strategy_alpha['start']} to "
         f"{strategy_alpha['end']} ({strategy_alpha['n']:,} daily observations), slightly "
         "shorter than the price sample. This is not a CAPM alpha."
     )
@@ -1368,10 +1370,17 @@ with tab_perf:
         st.info("Select an equity curve to see headline measures.")
 
     if show_strategy:
-        st.subheader("Current allocation and rule state")
-        current = result["strategy"]["weights"].iloc[-1]
+        st.subheader("Strategy allocation")
+        daily_weights = result["strategy"]["weights"]
+        invested_weights = daily_weights.loc[daily_weights.sum(axis=1).gt(0)]
         target = result["targets"].iloc[-1]
-        show_allocation_figure(target, current, risk_on=bool(result["state"].iloc[-1]), as_of=last_close)
+        show_allocation_figure(
+            target,
+            daily_weights.iloc[-1],
+            invested_weights.mean(),
+            risk_on=bool(result["state"].iloc[-1]),
+            as_of=last_close,
+        )
 
 with tab_risk:
     if selected_curves:
@@ -1484,16 +1493,37 @@ with tab_trades:
     st.subheader("Trade log")
     trades = result["strategy"]["trades"]
     trade_totals = trade_summary(trades, equity)
+    gross_equity = equity
+    gross_cagr = headline["CAGR"]
+    if cost:
+        gross = run_scenario(prices_data["close"], **(scenario_inputs | {"cost": 0.0}))
+        gross_equity = gross["strategy"]["equity"]["Equity"]
+        gross_cagr = performance_metrics(gross_equity, result["spy"], result["rf_daily"])["CAGR"]
+    annualized_cost_impact = (gross_cagr - headline["CAGR"]) * 10_000
+    gross_final = gross_equity.iloc[-1]
+    net_final = equity.iloc[-1]
     with st.container(key="trade-stats"):
         c1, c2, c3, c4 = st.columns(4)
         c1.metric(":material/swap_horiz: Trades", trade_totals["Trades"])
         c2.metric(":material/balance: Rebalances", trade_totals["Rebalances"])
-        c3.metric(":material/repeat: One-way turnover", f"{trade_totals['Turnover']:.2f}x/yr")
-        c4.metric(":material/payments: Cost drag, total", f"{trade_totals['CostDrag']:.2%}")
+        c3.metric(
+            ":material/repeat: Traded notional / NAV",
+            f"{trade_totals['Turnover']:.2f}x/yr",
+            help="Total buy and sell notional divided by average NAV and sample years.",
+        )
+        c4.metric(
+            ":material/payments: Annualized cost impact",
+            f"{annualized_cost_impact:.2f} bps",
+            help="Gross CAGR minus net CAGR using the same prices, target weights and trade timing.",
+        )
     st.caption(
         f"Total costs were **\\${trade_totals['TotalFees']:,.0f}** on **\\${capital:,.0f}** of initial capital. "
-        f"The average ticket was **\\${trade_totals['AverageTrade']:,.0f}**; the static mix is charged the same "
+        f"The average ticket was **\\${trade_totals['AverageTrade']:,.0f}**. The static mix is charged the same "
         "cost assumption at each scheduled rebalance."
+    )
+    st.caption(
+        f"The strategy finished at **\\${gross_final:,.2f}** before trading fees and "
+        f"**\\${net_final:,.2f}** after fees, a modeled difference of **\\${gross_final - net_final:,.2f}**."
     )
 
     if trades.empty:
@@ -1600,9 +1630,11 @@ with tab_method:
         **{BASELINE['lookback']} months**, cost **{BASELINE['cost']:.0f} bps** per side, execution
         **t+{BASELINE['lag']}** close.
 
-        **Data:** Yahoo Finance adjusted OHLC for MTUM, USMV and SPY; ^IRX for the risk-free rate.
-        Sample 1 January 2014 to {ml.FACTOR_LAST_CLOSE} (last trading day). The final month uses the
-        {ml.FACTOR_LAST_CLOSE} close and is marked as year-to-date.
+        **Data.** Yahoo Finance adjusted OHLC for MTUM, USMV and SPY, with ^IRX for the
+        risk-free rate. Returns run from {first_return:%d %B %Y} through {last_close:%d %B %Y}.
+        The submitted price cutoff is {pd.Timestamp(ml.FACTOR_LAST_CLOSE):%d %B %Y}. Calendar
+        month-end signals use completed months. The FF5 + momentum factor cutoff is
+        {pd.Timestamp(FF5_MOMENTUM_END):%d %B %Y}.
 
         **Metric definitions:** CAGR is geometric; volatility uses 252 trading days; Sharpe uses
         daily excess returns; beta is a daily regression slope and is **not** annualized; alpha is

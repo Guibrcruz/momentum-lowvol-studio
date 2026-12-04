@@ -3,23 +3,23 @@
 **Group CD:** Gabriel Conceição, Guilherme Cruz, Joana Alves, Francisco Correia,
 Luís Moreira, Miguel Monteiro.
 
-**Status:** candidate strategy for the 2270 group assignment. The group has not
-yet formally replaced the SPHQ quality-trend strategy in `strategy-brief.md`.
-Treat every number here as a reproducible research result, not as an approved
-submission.
+This specification defines the baseline for Group CD's 2270 Financial Modeling
+strategy and dashboard.
 
-## One-sentence rule
+## Baseline rule
 
-Hold 70% MTUM and 30% USMV; at each month-end, cut MTUM to 30% if its close is
-10% or more below its trailing six-month high, and restore 70% after the
-drawdown recovers to 5%; execute at the next close and charge 5 bps per side.
+Start with a target of 70% MTUM and 30% USMV. At each completed month-end,
+cut MTUM to 30% when its drawdown from the highest of its last six month-end
+closes reaches 10%. Restore the 70% target when that drawdown recovers to 5% or
+less. Execute at the second trading close after the signal and charge 5 bps
+per side on traded notional.
 
 ## Universe
 
 | Role | Ticker | Fund | Why |
 |---|---|---|---|
 | Momentum sleeve | MTUM | iShares MSCI USA Momentum Factor ETF | Large, liquid, long-lived U.S. momentum exposure |
-| Defensive sleeve | USMV | iShares MSCI USA Min Vol Factor ETF | Low-volatility equity exposure; the risk hedge |
+| Defensive sleeve | USMV | iShares MSCI USA Min Vol Factor ETF | Lower-volatility U.S. equity exposure |
 | Benchmark | SPY | SPDR S&P 500 ETF | Same currency, same calendar, total-return proxy |
 | Risk-free | ^IRX | 13-week T-bill discount rate | Daily risk-free proxy |
 
@@ -28,8 +28,8 @@ not short momentum or low volatility.
 
 ## Signal and state
 
-Let $P_t$ be MTUM's adjusted month-end close and $H_t$ its trailing six-month
-high. The drawdown is:
+Let $P_t$ be MTUM's adjusted month-end close and $H_t$ the highest of its last
+six completed month-end closes, including $P_t$. Compute the drawdown as follows.
 
 $$
 D_t = \frac{P_t}{H_t} - 1
@@ -60,66 +60,65 @@ in a broad selloff.
 
 ## Rebalance and execution
 
-- **Signal:** last trading day of each month, using the adjusted close.
-- **Execution:** close of the second U.S. trading session after the signal (t+2).
-- **Holding period:** until the next monthly signal; weights drift in between.
-- **No intra-month trading.**
-- **No look-ahead:** the signal uses data available at the month-end close and
-  the order executes at a later close. The dashboard's lag control can test t+1,
-  t+2 and t+3; the baseline is t+2.
+- **Signal.** Use the last trading close of each completed month. Signals carry
+  the calendar month-end date, including when that date falls on a weekend.
+- **Execution.** Fill at the close of the second U.S. trading session after the
+  signal (t+2). Weights drift between executions.
+- **Sensitivity controls.** The app can test one to three sessions of execution
+  lag and checks every one to twelve weeks. The baseline uses calendar
+  month-end and t+2 close.
 
 ## Costs
 
 - **5 bps per side** on traded notional, covering commission, spread and
   slippage. The static comparator pays the same rate.
-- Gross and net results are both available in the dashboard.
-- The baseline costs about **$1,014** on $100,000 over the full sample.
+- The app compares gross and net results with the same prices, target weights,
+  and schedule. The zero-fee run isolates the effect of modeled trading fees.
+- The baseline pays about **$1,014** in fees on $100,000 of initial capital.
+  The zero-fee run finishes approximately **$2,054** higher and has a CAGR
+  **3.57 basis points** higher per year.
 - Sensitivity: 0, 5, 10, 20 and 30 bps per side in the Trades & costs tab.
 
 ## Benchmark
 
-- **Primary:** SPY total return.
-- **Comparator:** static 70/30 MTUM/USMV with the same costs.
-- The 2270 brief's current policy benchmark is 50% SPY / 50% T-bill; it is not
-  implemented in this dashboard and must be added if the group keeps that
-  client mandate.
+- **Market benchmark.** SPY adjusted-price total return.
+- **Factor allocation comparator.** Static 70/30 MTUM/USMV on the same
+  schedule and with the same fee rate as the strategy.
+- **Single-fund comparators.** Buy-and-hold MTUM and buy-and-hold USMV.
 
 ## Sample and data
 
-- **Sample:** 2 January 2014 to 27 November 2026 (last traded close; the final
-  month is labelled 30 November 2026).
-- **Warm-up:** prices from June 2013 for the six-month high.
-- **Source:** Yahoo Finance via `yfinance`, `auto_adjust=True`.
-- **Factor data:** Ken French daily five factors plus momentum; currently ends
-  30 September 2026.
+- **Sample.** Daily returns from 2 January 2014 through 27 November 2026.
+  The growth curves use the 31 December 2013 base close. October month-end is
+  the last monthly signal. November prices through the 27th value the
+  portfolio.
+- **Warm-up.** Prices from June 2013 establish the first six-month high.
+- **Source.** Yahoo Finance adjusted OHLC via `yfinance` with `auto_adjust=True`.
+- **Factor data.** Ken French daily five factors plus momentum, with a fixed
+  cutoff of 30 September 2026. The app labels the CAPM estimate if it needs to
+  fall back to a single-factor model versus SPY.
 - **Frequency:** daily prices, monthly signals, 252 trading days per year.
 - **Currency:** USD.
 
 ## Performance measures
 
-- CAGR is geometric.
+- CAGR is geometric. Annualized average return is the daily arithmetic mean
+  multiplied by 252.
 - Volatility is the annualized standard deviation of daily returns.
-- Sharpe uses daily excess returns over ^IRX.
+- Sharpe uses daily excess returns over the previous available ^IRX quote,
+  converted from a 91-day bill discount rate to a daily investment return.
 - Beta is the daily regression slope versus SPY and is **not annualized**.
 - Alpha is the annualized intercept from the FF5 + momentum regression using
   the Fama-French daily risk-free rate.
 - Information ratio is annualized active return divided by annualized tracking
   error versus SPY.
 - Maximum drawdown is the worst peak-to-trough decline of the daily equity
-  curve; the rolling 24-month window is 504 trading days.
+  curve. The rolling 24-month window is 504 trading days.
 
 ## Baseline results
 
-| Measure | Strategy | Static 70/30 | SPY |
-|---|---:|---:|---:|
-| CAGR, net | 13.40% | 12.61% | 13.09% |
-| Volatility | 17.46% | 17.97% | 17.21% |
-| Sharpe | 0.70 | 0.65 | 0.69 |
-| Beta vs SPY | 0.94 | 0.96 | 1.00 |
-| FF5 + momentum alpha | −0.07% (t −0.05) | −0.00% (t −0.00) | — |
-| Maximum drawdown | −33.77% | −33.77% | −33.72% |
-| Worst rolling 24 months | −18.89% | −20.48% | −14.24% |
-| Final value of $100,000 | $505,269 | $461,829 | $487,948 |
+The notebook reproduces the performance measures for the strategy and its
+comparators. [Baseline results](README.md#baseline-results) · [Notebook](notebook/momentum_lowvol.ipynb)
 
 2026 year to date through 27 November: strategy **+15.81%**, static **+5.22%**,
 SPY **+7.64%**. The stop fired at the end of July 2026 and the pair stayed
@@ -133,12 +132,8 @@ defensive. This episode is in-sample.
 | 2026-11-29 | Reject macro regime switching (SPY 10-month moving average, VIX) | It whipsawed in 2026: it stayed risk-on through the summer and flipped near the end of November, giving a negative 2026 return. The signal also imports an external macro forecast the client cannot verify. |
 | 2026-11-29 | Reject execution-time signal cancellation | No stable edge. The anchored version hurt at every lag, and the rolling lag-2 gain was only at the 84th percentile of a placebo distribution. |
 | 2026-11-29 | Adopt a drawdown stop with hysteresis | A 10% cut and a 5% re-risk band avoids constant switching. The rule reacts to the momentum sleeve's own impairment rather than forecasting the market. |
-| 2026-11-29 | Set the baseline at 70/30, 10%/5%, 6 months, 5 bps, t+1 | The defaults reproduce the research baseline. The sidebar exposes each assumption so the group can test alternatives. |
-| 2026-12-01 | Move the baseline to t+2 close | Align the notebook, app and docs on a two-session execution lag; rerun the baseline at 13.40% CAGR. |
-| 2026-11-29 | Report FF5 + momentum alpha | The strategy deliberately takes momentum and low-vol exposure; a CAPM alpha is misspecified. The factor-adjusted alpha is approximately zero, which is the honest result. |
-
-The group must confirm these decisions. The decision log is not evidence that
-all members approved them.
+| 2026-11-29 | Report FF5 + momentum alpha | The regression accounts for the strategy's factor exposures alongside market exposure. |
+| 2026-12-01 | Set the execution lag to t+2 close | The notebook and app use a two-session execution lag for the published baseline. |
 
 ## Alternatives tested
 
@@ -169,9 +164,8 @@ all members approved them.
 - **Momentum crash risk.** Momentum can reverse sharply; the stop is slow.
 - **Low-vol crowding.** USMV can become expensive or correlated with duration
   and quality factors in a rate shock.
-- **Alpha is zero.** The FF5 + momentum alpha is −0.07% (t −0.05). The return is
-  factor exposure, not manager skill. The overlay's case is risk management, not
-  alpha.
+- **Factor-adjusted alpha.** The estimate is −0.07% (t −0.05). The sample
+  provides little evidence of a factor-adjusted return premium for the overlay.
 - **Data and frictions.** Yahoo Finance and Ken French data can contain errors;
   taxes, borrow costs, fund tracking error and live execution are not modelled.
 
@@ -185,25 +179,3 @@ pairing and implements it long-only in U.S. equity ETFs. It is therefore a
 the canonical negative-correlation combination in the literature; the group
 tested a long-only value sleeve but chose low volatility because the client's
 problem is drawdown control, not factor diversification for its own sake.
-
-## Open questions for the group
-
-1. **Client and risk limit.** The current 2270 brief says a retail satellite
-   with a maximum drawdown of about 20%. This strategy's maximum drawdown is
-   −33.77%. Change the client/risk limit, or add a risk overlay (volatility
-   target, trend filter, partial cash) that actually respects the limit?
-2. **Benchmark.** SPY only, or the brief's 50% SPY / 50% T-bill policy
-   benchmark? The dashboard currently shows SPY and the static 70/30 mix.
-3. **Sample.** 2014–2026 (current), 2012–2025, or 2010–2025? MTUM and USMV list
-   in 2011, so a 2010 start is not feasible without proxies.
-4. **Costs and execution.** 5 bps and t+2 close (current), or the brief's 10 bps
-   and t+2 open? Rerun all numbers after choosing.
-5. **Rebalance frequency.** Monthly is the baseline. Test quarterly if the
-   group wants lower turnover; do not assume it improves the result.
-6. **Risk overlay.** If the client's 20% drawdown limit is fixed, the current
-   rule does not meet it. A volatility target or a faster stop needs its own
-   out-of-sample test and cost assumptions.
-7. **AI permission and ownership.** Confirm instructor permission for an
-   AI-assisted strategy idea and assign each group member a section to verify.
-8. **Submission integration.** Rebuild the notebook and prospectus from this
-   strategy; do not paste these numbers into the SPHQ documents.

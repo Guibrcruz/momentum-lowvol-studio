@@ -59,6 +59,19 @@ def test_targets_swap_and_sum_to_one():
     assert len(drawdown) == len(state)
 
 
+def test_month_end_signals_exclude_the_partial_release_month():
+    dates = pd.to_datetime(["2026-09-30", "2026-10-30", "2026-11-27", "2026-11-30"])
+    prices = pd.DataFrame({"MTUM": [100, 105, 88, 91], "USMV": [100, 101, 102, 103]}, index=dates)
+
+    release_months = ml.monthly_closes(prices.loc[:ml.FACTOR_END])
+    assert release_months.index.strftime("%Y-%m-%d").tolist() == ["2026-09-30", "2026-10-31"]
+    assert release_months.iloc[-1]["MTUM"] == 105
+
+    completed_months = ml.monthly_closes(prices)
+    assert completed_months.index[-1] == pd.Timestamp("2026-11-30")
+    assert completed_months.iloc[-1]["MTUM"] == 91
+
+
 def test_weekly_closes_use_the_last_session_of_completed_weeks():
     index = pd.bdate_range("2020-04-06", "2020-04-20").drop(pd.Timestamp("2020-04-10"))
     prices = pd.Series(np.arange(len(index), dtype=float), index=index)
@@ -152,6 +165,7 @@ if __name__ == "__main__":
     test_drawdown_hysteresis()
     test_hysteresis_holds_between_thresholds()
     test_targets_swap_and_sum_to_one()
+    test_month_end_signals_exclude_the_partial_release_month()
     test_weekly_closes_use_the_last_session_of_completed_weeks()
     test_weekly_checks_use_known_month_end_high_and_inclusive_thresholds()
     test_ff5_momentum_regression_recovers_loadings()
