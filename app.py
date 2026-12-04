@@ -6,6 +6,8 @@ scenario is the 70/30 MTUM/USMV pair with a 10% stop and a 5% re-risk level.
 """
 from __future__ import annotations
 
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -158,6 +160,38 @@ st.html(
         }
     }
     [data-testid="stDataFrame"] {border: 1px solid var(--dashboard-border); border-radius: 10px;}
+    .allocation-figure {
+        max-width: 52rem; margin: 0; padding: .85rem 1rem 1rem;
+        background: var(--dashboard-surface); border: 1px solid var(--dashboard-border); border-radius: 10px;
+    }
+    .allocation-summary {
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+        gap: .35rem 1rem; padding-bottom: .65rem; border-bottom: 1px solid var(--dashboard-border);
+        color: var(--dashboard-muted); font-size: .85rem;
+    }
+    .allocation-regime {border-radius: 99px; padding: .16rem .55rem; font-weight: 650;}
+    .allocation-regime.risk-on {background: #e2efe6; color: #197653;}
+    .allocation-regime.risk-off {background: #f5e3df; color: #a83f37;}
+    .allocation-row {
+        display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: center;
+        gap: .3rem .85rem; margin-top: .8rem;
+    }
+    .allocation-label {color: var(--dashboard-ink); font-size: .93rem; font-weight: 650;}
+    .allocation-values {
+        display: flex; flex-wrap: wrap; gap: .25rem 1.05rem; margin-bottom: .3rem;
+        color: var(--dashboard-muted); font-size: .88rem; font-variant-numeric: tabular-nums;
+    }
+    .allocation-values strong {color: var(--dashboard-ink);}
+    .allocation-value {display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap;}
+    .allocation-swatch {width: .55rem; height: .55rem; border-radius: 2px; background: var(--holding-color);}
+    .allocation-track {display: flex; height: .95rem; overflow: hidden; border-radius: 5px; background: var(--dashboard-panel);}
+    .allocation-segment {background: var(--holding-color);}
+    .allocation-figure .mtum {--holding-color: #285c9c;}
+    .allocation-figure .usmv {--holding-color: #784e9c;}
+    .allocation-figure .cash {--holding-color: #67655c;}
+    @media (max-width: 520px) {
+        .allocation-row {grid-template-columns: minmax(0, 1fr);}
+    }
     @container (max-width: 45rem) {
         .st-key-risk-history [data-testid="stHorizontalBlock"] {flex-direction: column;}
         .st-key-risk-history [data-testid="stColumn"] {width: 100% !important; flex: auto;}
@@ -409,6 +443,38 @@ def show_comparison_table(
         row_height=35,
         hide_index=row_label is None,
         column_config=column_config,
+    )
+
+
+def show_allocation_figure(target: pd.Series, current: pd.Series, *, risk_on: bool, as_of: date) -> None:
+    regime = "Risk-on" if risk_on else "Risk-off"
+    rows = []
+    for label, allocation in (("Target", target), ("Current (drifted)", current)):
+        holdings = [(ticker, float(allocation[ticker])) for ticker in TICKERS]
+        cash = 1 - sum(weight for _, weight in holdings)
+        if cash >= 0.00005:
+            holdings.append(("Cash", cash))
+        values = "".join(
+            f'<span class="allocation-value {holding.lower()}">'
+            f'<span class="allocation-swatch" aria-hidden="true"></span>{holding} <strong>{weight:.2%}</strong></span>'
+            for holding, weight in holdings
+        )
+        segments = "".join(
+            f'<span class="allocation-segment {holding.lower()}" style="width: {weight:.6%}"></span>'
+            for holding, weight in holdings
+        )
+        rows.append(
+            f'<div class="allocation-row"><span class="allocation-label">{label}</span>'
+            f'<div><div class="allocation-values">{values}</div>'
+            f'<div class="allocation-track" aria-hidden="true">{segments}</div></div></div>'
+        )
+    st.html(
+        '<figure class="allocation-figure" aria-label="Target and current strategy weights">'
+        '<figcaption class="allocation-summary">'
+        f'<span class="allocation-regime {regime.lower()}">{regime}</span>'
+        f'<span>As of {as_of:%d %b %Y}</span></figcaption>'
+        + "".join(rows)
+        + '</figure>'
     )
 
 
@@ -1197,9 +1263,7 @@ with tab_perf:
         st.subheader("Current allocation and rule state")
         current = result["strategy"]["weights"].iloc[-1]
         target = result["targets"].iloc[-1]
-        allocation = pd.DataFrame({"Target": target, "Current (drifted)": current})
-        show_comparison_table(allocation, "Holding", formats="{:.2%}")
-        st.caption("Target shows the current regime's weights. Current shows the end-of-sample mix after drift.")
+        show_allocation_figure(target, current, risk_on=bool(result["state"].iloc[-1]), as_of=last_close)
 
 with tab_risk:
     if selected_curves:
