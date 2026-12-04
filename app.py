@@ -33,6 +33,7 @@ CURVE_LABELS = {
     **{ticker.lower(): ticker for ticker in TICKERS},
 }
 DEFAULT_CURVES = ("strategy", "static", "spy")
+MONTHLY_RETURN_BIN_WIDTH = 2  # Percentage points.
 APP_NAME = "MTUM-USMV Factor Diversification"
 GROUP_NAME = "Group CD"
 DATA_VERSION = ml.FACTOR_LAST_CLOSE
@@ -478,9 +479,36 @@ def show_baseline_delta(
     )
 
 
-def calendar_returns(curves: dict[str, pd.Series]) -> pd.DataFrame:
-    yearly = pd.DataFrame(curves).resample("YE").last()
-    return yearly.pct_change(fill_method=None).dropna(how="all")
+def monthly_return_distribution(curves: dict[str, pd.Series], selected: list[str]) -> dict:
+    closes = pd.DataFrame(curves)
+    monthly = closes.resample("ME").last()
+    last_date = closes.index[-1].normalize()
+    if last_date < pd.offsets.BMonthEnd().rollback(last_date + pd.offsets.MonthEnd(0)):
+        monthly = monthly.iloc[:-1]
+    returns = monthly.pct_change(fill_method=None).mul(100)
+    returns = returns.where(np.isfinite(returns)).dropna(how="all")
+    if returns.empty:
+        return {}
+
+    # Keep the same bins when checkboxes change and anchor a bin at zero.
+    width = MONTHLY_RETURN_BIN_WIDTH
+    half_width = width / 2
+    lower = int(np.floor((returns.min().min() + half_width) / width)) - 1
+    upper = int(np.floor((returns.max().max() + half_width) / width)) + 1
+    centers = np.arange(lower, upper + 1) * width
+    edges = np.append(centers - half_width, centers[-1] + half_width)
+    distribution = {}
+    for key in selected:
+        sample = returns[key].dropna().to_numpy()
+        if sample.size:
+            counts, _ = np.histogram(sample, bins=edges)
+            distribution[key] = {
+                "points": [
+                    {"time": int(center), "value": float(share)}
+                    for center, share in zip(centers, counts / sample.size)
+                ],
+            }
+    return distribution
 
 
 def trade_summary(trades: pd.DataFrame, equity: pd.Series) -> dict:
@@ -1148,18 +1176,20 @@ with tab_perf:
                 f"The factor sample runs from {sample['start']} to {sample['end']}."
             )
 
-        st.subheader("Calendar-year returns")
-        yearly = calendar_returns({key: equity_curves[key] for key in selected_curves})
-        annual_series = {}
-        for key in selected_curves:
-            points = line(yearly[key])
-            if points:
-                annual_series[key] = {"points": points, "summary": points[-1]["value"]}
-        if annual_series:
-            factor_chart(payload={"annual": annual_series}, view="annual", key="annual_returns_chart")
-            st.caption(f"The {last_close.year} return runs through {last_close:%d %B}.")
+        st.subheader("Distribution of monthly returns")
+        distribution = monthly_return_distribution(equity_curves, selected_curves)
+        if distribution:
+            factor_chart(
+                payload={"distribution": {"curves": distribution, "binWidth": MONTHLY_RETURN_BIN_WIDTH}},
+                view="distribution",
+                key="monthly_return_distribution",
+            )
+            st.caption(
+                "The horizontal axis shows monthly returns. The vertical axis shows the share of months "
+                f"in each {MONTHLY_RETURN_BIN_WIDTH}-percentage-point bin."
+            )
         else:
-            st.info("Calendar-year returns need prices spanning two calendar years.")
+            st.info("The distribution needs at least one return between two month-end closes.")
     else:
         st.info("Select an equity curve to see headline measures.")
 

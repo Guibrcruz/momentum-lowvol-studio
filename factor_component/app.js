@@ -14,7 +14,7 @@
     recovery: "#197653",
   };
   const STRATEGY_LINE_WIDTH = 2;
-  const COMPARISON_VIEWS = ["growth", "drawdown", "rolling", "annual"];
+  const COMPARISON_VIEWS = ["growth", "drawdown", "rolling", "distribution"];
   const SERIES_LABELS = {
     strategy: "Strategy",
     static: "Static mix",
@@ -48,10 +48,6 @@
     if (!date || isNaN(date.getTime())) return "";
     return date.getUTCDate() + " " + MONTHS[date.getUTCMonth()] + " " + date.getUTCFullYear();
   }
-  function fmtYear(time) {
-    const date = utcDate(time);
-    return date && !isNaN(date.getTime()) ? String(date.getUTCFullYear()) : "";
-  }
   function timeKey(time) {
     if (typeof time === "string") return time;
     if (time && time.year) {
@@ -84,8 +80,30 @@
     return null;
   }
 
+  // The distribution uses numeric return-bin centers on the horizontal scale.
+  class ReturnBinScale {
+    options() { return this.chartOptions; }
+    setOptions(options) { this.chartOptions = options; }
+    preprocessData() {}
+    updateFormatter() {}
+    createConverterToInternalObj() { return (center) => center; }
+    convertHorzItemToInternal(center) { return center; }
+    key(center) { return center; }
+    cacheKey(center) { return center; }
+    formatHorzItem(center) { return `${center}%`; }
+    formatTickmark(mark) { return this.formatHorzItem(mark.time); }
+    maxTickMarkWeight(marks) {
+      return marks.reduce((weight, mark) => Math.max(weight, mark.weight), 0);
+    }
+    fillWeightsForPoints(points, start) {
+      for (let index = start; index < points.length; index += 1) {
+        points[index].timeWeight = points[index].time % 10 === 0 ? 2 : 1;
+      }
+    }
+  }
+
   function setFrameHeight() {
-    const height = state.view === "annual" ? 330 : 530;
+    const height = state.view === "distribution" ? 330 : 530;
     window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height }, "*");
   }
 
@@ -111,8 +129,7 @@
     const muted = palette.getPropertyValue("--muted").trim();
     const border = palette.getPropertyValue("--border").trim();
     const grid = palette.getPropertyValue("--grid").trim();
-    const annual = state.view === "annual";
-    const chart = LightweightCharts.createChart(el, {
+    const options = {
       width: el.clientWidth,
       height: el.clientHeight,
       layout: {
@@ -139,15 +156,18 @@
         fixLeftEdge: true,
         fixRightEdge: true,
         lockVisibleTimeRangeOnResize: true,
-        tickMarkFormatter: annual ? fmtYear : tickLabel,
+        tickMarkFormatter: tickLabel,
       },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { axisPressedMouseMove: true, axisDoubleClickReset: false, mouseWheel: true, pinch: true },
       localization: {
-        timeFormatter: annual ? fmtYear : fmtDate,
+        timeFormatter: fmtDate,
         priceFormatter: (v) => v.toFixed(2),
       },
-    });
+    };
+    const chart = state.view === "distribution"
+      ? LightweightCharts.createChartEx(el, new ReturnBinScale(), options)
+      : LightweightCharts.createChart(el, options);
     state.chart = chart;
     chart.timeScale().subscribeVisibleLogicalRangeChange(syncRangeButtons);
 
@@ -164,7 +184,6 @@
   function activeSeries() {
     const p = state.payload;
     if (!p) return [];
-    if (state.view === "annual") return Object.values(p.annual)[0]?.points || [];
     if (state.view === "price") return p.prices[$("priceTicker").value]?.candles || [];
     if (state.view === "weights") return p.weights.mtum;
     if (state.view === "signal") return p.signal.drawdown;
@@ -203,10 +222,15 @@
 
   function applyRange() {
     if (!state.chart || !state.payload) return;
+    const scale = state.chart.timeScale();
+    if (state.view === "distribution") {
+      state.chart.priceScale("right").applyOptions({ autoScale: true });
+      scale.fitContent();
+      return;
+    }
     const series = activeSeries();
     if (!series.length) return;
     state.presets = presetRanges(series);
-    const scale = state.chart.timeScale();
     if (state.range === "max") {
       state.chart.priceScale("right").applyOptions({ autoScale: true });
       scale.fitContent();
@@ -230,10 +254,12 @@
   function trackAxisValues(chart, seriesList) {
     const labels = seriesList.map((series) => {
       const options = series.options();
+      const endTitle = options.lastValueVisible ? options.title : "";
       const label = series.createPriceLine({
         price: 0, title: options.title, lineVisible: false, axisLabelVisible: false,
       });
-      return { series, options, label };
+      if (endTitle !== options.title) series.applyOptions({ title: endTitle });
+      return { series, options, endTitle, label };
     });
     let previousBar = null;
     chart.subscribeCrosshairMove((param) => {
@@ -243,10 +269,10 @@
       const changedMode = hovering !== (previousBar !== null);
       previousBar = bar;
 
-      for (const { series, options, label } of labels) {
+      for (const { series, options, endTitle, label } of labels) {
         if (changedMode) {
           series.applyOptions({
-            title: hovering ? "" : options.title,
+            title: hovering ? "" : endTitle,
             lastValueVisible: !hovering && options.lastValueVisible,
             priceLineVisible: !hovering && options.priceLineVisible,
           });
@@ -270,12 +296,15 @@
   /* views                                                               */
   /* ------------------------------------------------------------------ */
   function legendValue(label, color, value) {
-    return "<span style='color:" + color + "'>" + label + "</span> <b>" + value + "</b>";
+    const name = "<span style='color:" + color + "'>" + label + "</span>";
+    return value == null ? name : name + " <b>" + value + "</b>";
   }
 
   function showLegend(labels, time) {
-    if (time) {
-      const label = state.view === "annual" ? fmtYear(time) : fmtDate(time);
+    if (time != null) {
+      const distribution = state.view === "distribution";
+      const halfWidth = distribution ? state.payload.distribution.binWidth / 2 : 0;
+      const label = distribution ? `${time - halfWidth}% to ${time + halfWidth}% return` : fmtDate(time);
       labels.push("<span class='muted'>" + label + "</span>");
     }
     $("legend").innerHTML = labels.join(" · ");
@@ -293,7 +322,7 @@
       return;
     }
 
-    const annual = view === "annual";
+    const distribution = view === "distribution";
     const growth = view === "growth";
     const summary = view === "rolling" ? {
       strategy: data.summary.strategy.Median,
@@ -301,7 +330,7 @@
       spy: data.summary.spy.Median,
     } : data.final ?? data.max;
     // Put the thin dashed static mix above the strategy when the curves overlap.
-    const curves = annual ? data : {
+    const curves = distribution ? data.curves : {
       spy: { points: data.spy, summary: summary.spy },
       mtum: data.buyHold?.MTUM,
       usmv: data.buyHold?.USMV,
@@ -315,14 +344,13 @@
         color: COLORS[key],
         lineWidth: key === "strategy" ? STRATEGY_LINE_WIDTH : 1,
         lineStyle: key === "static" ? LightweightCharts.LineStyle.LargeDashed : LightweightCharts.LineStyle.Solid,
-        visible: annual || state.visibility[key],
+        visible: distribution || state.visibility[key],
         priceLineVisible: false,
-        lastValueVisible: true,
+        lastValueVisible: !distribution,
         crosshairMarkerVisible: true,
         title: SERIES_LABELS[key],
       };
-      if (annual) Object.assign(options, { pointMarkersVisible: true, pointMarkersRadius: 3 });
-      if (!growth) options.priceFormat = pctFormat(annual ? 2 : 1);
+      if (!growth) options.priceFormat = pctFormat();
 
       let series;
       if (view === "drawdown" && key === "strategy") {
@@ -350,10 +378,6 @@
       });
     }
     if (view === "rolling" && strategy) addBaseline(strategy, 0, "0%");
-    if (annual) {
-      const firstCurve = Object.values(state.comparison)[0];
-      if (firstCurve) addBaseline(firstCurve.series, 0, "0%");
-    }
     chart.applyOptions({ localization: { priceFormatter: growth ? fmtX : (v) => fmtPct(v, 0) } });
     trackAxisValues(chart, Object.values(state.comparison).map(({ series }) => series));
     chart.subscribeCrosshairMove(setComparisonLegend);
@@ -362,21 +386,22 @@
 
   function setComparisonLegend(param) {
     const view = state.view;
-    const annual = view === "annual";
-    const format = view === "growth" ? fmtX : (value) => fmtPct(value, annual ? 2 : 1);
+    const distribution = view === "distribution";
+    const format = view === "growth" ? fmtX : fmtPct;
+    const hovered = param?.time != null;
     const labels = [];
     for (const [key, label] of Object.entries(SERIES_LABELS)) {
       const curve = state.comparison[key];
-      if (!curve || (!annual && !state.visibility[key])) continue;
-      const value = param?.time ? param.seriesData.get(curve.series)?.value : curve.summary;
-      labels.push(legendValue(label, COLORS[key], format(value)));
+      if (!curve || (!distribution && !state.visibility[key])) continue;
+      const value = hovered ? param.seriesData.get(curve.series)?.value : curve.summary;
+      labels.push(legendValue(label, COLORS[key], distribution && !hovered ? null : format(value)));
     }
     if (!labels.length) {
       $("legend").textContent = "Select a series to display.";
       return;
     }
-    if (!param?.time && view === "drawdown") labels.unshift("Max drawdown");
-    if (!param?.time && view === "rolling") {
+    if (!hovered && view === "drawdown") labels.unshift("Max drawdown");
+    if (!hovered && view === "rolling") {
       const { summary } = state.payload.rolling;
       labels.unshift("Median");
       if (state.visibility.strategy) {
@@ -385,7 +410,7 @@
       }
       labels.push("<span class='muted'>" + summary.windows.toLocaleString() + " windows</span>");
     }
-    showLegend(labels, param?.time ?? (annual ? lastTime(activeSeries()) : null));
+    showLegend(labels, param?.time);
   }
 
   function renderPrice(chart) {
@@ -575,7 +600,7 @@
     $("chartNote").textContent = notes[view] || "";
     $("logBtn").hidden = view !== "growth";
     const seriesOptions = $("seriesOptions");
-    seriesOptions.hidden = !comparison || view === "annual";
+    seriesOptions.hidden = !comparison || view === "distribution";
     const priceOptions = $("priceOptions");
     priceOptions.hidden = view !== "price";
     if (priceOptions.hidden) priceOptions.open = false;
@@ -704,10 +729,10 @@
     const data = event.data;
     if (!data || data.type !== "streamlit:render") return;
     const { payload, selectedCurves, view } = data.args || {};
-    if (view === "annual" && state.view !== "annual") {
-      state.view = "annual";
-      $("app").classList.add("annual-chart");
-      document.title = "Calendar-year returns chart";
+    if (view === "distribution" && state.view !== "distribution") {
+      state.view = "distribution";
+      $("app").classList.add("distribution-chart");
+      document.title = "Distribution of monthly returns chart";
       setFrameHeight();
     }
     if (payload) applyPayload(payload, selectedCurves);
