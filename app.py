@@ -172,7 +172,7 @@ st.html(
         gap: .35rem 1rem; padding-bottom: .65rem; border-bottom: 1px solid var(--dashboard-border);
         color: var(--dashboard-muted); font-size: .85rem;
     }
-    .allocation-regime {border-radius: 99px; padding: .16rem .55rem; font-weight: 650;}
+    .allocation-regime {border-radius: 99px; padding: .3rem .8rem; font-size: 1rem; font-weight: 650;}
     .allocation-regime.risk-on {background: #e2efe6; color: #197653;}
     .allocation-regime.risk-off {background: #f5e3df; color: #a83f37;}
     .allocation-charts {
