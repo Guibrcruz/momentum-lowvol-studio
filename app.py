@@ -108,6 +108,12 @@ st.html(
         background: #6b331d;
         color: #fff;
     }
+    .st-key-header-menus .stButton button:disabled {
+        border-color: var(--dashboard-border);
+        background: var(--dashboard-panel);
+        color: var(--dashboard-muted);
+        cursor: default;
+    }
     #MainMenu, footer {visibility: hidden;}
     .block-container {padding: 4.1rem clamp(.85rem, 3vw, 2.6rem) 2.5rem; max-width: 1580px;}
     h1, h2, h3 {color: var(--dashboard-ink); letter-spacing: -.025em;}
@@ -975,7 +981,17 @@ with st.container(key="header-menus", width="content", horizontal=True, vertical
         st.session_state["last_valid_capital"] = capital
         if capital_was_invalid:
             st.caption("Using the last valid capital amount. Enter $10,000 to $1,000,000.")
-    st.button("Reset Baseline", type="primary", on_click=reset_defaults)
+    baseline = (
+        int(mtum_weight) == BASELINE["mtum_weight"]
+        and int(derisk) == BASELINE["derisk"]
+        and int(rerisk) == BASELINE["rerisk"]
+        and int(lookback) == BASELINE["lookback"]
+        and abs(float(cost) - BASELINE["cost"]) < 1e-9
+        and int(lag) == BASELINE["lag"]
+        and int(capital) == int(BASELINE["capital"])
+        and rebalance_weeks is None
+    )
+    st.button("Reset Baseline", type="primary", on_click=reset_defaults, disabled=baseline)
 
 # --------------------------------------------------------------------------- #
 # Run
@@ -996,17 +1012,6 @@ try:
 except Exception as exc:
     st.error(f"Could not run the backtest: {exc}")
     st.stop()
-
-baseline = (
-    int(mtum_weight) == BASELINE["mtum_weight"]
-    and int(derisk) == BASELINE["derisk"]
-    and int(rerisk) == BASELINE["rerisk"]
-    and int(lookback) == BASELINE["lookback"]
-    and abs(float(cost) - BASELINE["cost"]) < 1e-9
-    and int(lag) == BASELINE["lag"]
-    and int(capital) == int(BASELINE["capital"])
-    and rebalance_weeks is None
-)
 
 equity = result["strategy"]["equity"]["Equity"]
 equity_curves = {
