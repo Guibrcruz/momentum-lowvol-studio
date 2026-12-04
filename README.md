@@ -1,6 +1,6 @@
 # Group CD: Momentum x Low volatility factor hedging.
 
-Guilherme Cruz, Joana Alvez, Gabriel Conceição, Luís Moreira, Miguel Monteiro, Francisco Correia
+Guilherme Cruz, Joana Alves, Gabriel Conceição, Luís Moreira, Miguel Monteiro, Francisco Correia
 
 Live app: https://momentum-lowvol-studio.streamlit.app
 GitHub repo: https://github.com/Guibrcruz/momentum-lowvol-studio
