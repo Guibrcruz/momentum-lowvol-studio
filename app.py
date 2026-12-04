@@ -161,7 +161,10 @@ st.html(
     }
     [data-testid="stDataFrame"] {border: 1px solid var(--dashboard-border); border-radius: 10px;}
     .allocation-figure {
-        max-width: 52rem; margin: 0; padding: .85rem 1rem 1rem;
+        --allocation-mtum: #285c9c;
+        --allocation-usmv: #784e9c;
+        --allocation-cash: #67655c;
+        max-width: 36rem; margin: 0; padding: .85rem 1rem 1rem;
         background: var(--dashboard-surface); border: 1px solid var(--dashboard-border); border-radius: 10px;
     }
     .allocation-summary {
@@ -172,26 +175,26 @@ st.html(
     .allocation-regime {border-radius: 99px; padding: .16rem .55rem; font-weight: 650;}
     .allocation-regime.risk-on {background: #e2efe6; color: #197653;}
     .allocation-regime.risk-off {background: #f5e3df; color: #a83f37;}
-    .allocation-row {
-        display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: center;
-        gap: .3rem .85rem; margin-top: .8rem;
+    .allocation-charts {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr));
+        gap: 1.15rem; margin-top: .8rem;
     }
+    .allocation-chart {display: grid; justify-items: center; align-content: start; gap: .6rem;}
     .allocation-label {color: var(--dashboard-ink); font-size: .93rem; font-weight: 650;}
+    .allocation-donut {position: relative; width: min(100%, 8.25rem); aspect-ratio: 1; border-radius: 50%;}
+    .allocation-donut::after {
+        content: ""; position: absolute; inset: 24%; border-radius: 50%; background: var(--dashboard-surface);
+    }
     .allocation-values {
-        display: flex; flex-wrap: wrap; gap: .25rem 1.05rem; margin-bottom: .3rem;
+        display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem .75rem;
         color: var(--dashboard-muted); font-size: .88rem; font-variant-numeric: tabular-nums;
     }
     .allocation-values strong {color: var(--dashboard-ink);}
     .allocation-value {display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap;}
     .allocation-swatch {width: .55rem; height: .55rem; border-radius: 2px; background: var(--holding-color);}
-    .allocation-track {display: flex; height: .95rem; overflow: hidden; border-radius: 5px; background: var(--dashboard-panel);}
-    .allocation-segment {background: var(--holding-color);}
-    .allocation-figure .mtum {--holding-color: #285c9c;}
-    .allocation-figure .usmv {--holding-color: #784e9c;}
-    .allocation-figure .cash {--holding-color: #67655c;}
-    @media (max-width: 520px) {
-        .allocation-row {grid-template-columns: minmax(0, 1fr);}
-    }
+    .allocation-figure .mtum {--holding-color: var(--allocation-mtum);}
+    .allocation-figure .usmv {--holding-color: var(--allocation-usmv);}
+    .allocation-figure .cash {--holding-color: var(--allocation-cash);}
     @container (max-width: 45rem) {
         .st-key-risk-history [data-testid="stHorizontalBlock"] {flex-direction: column;}
         .st-key-risk-history [data-testid="stColumn"] {width: 100% !important; flex: auto;}
@@ -448,7 +451,7 @@ def show_comparison_table(
 
 def show_allocation_figure(target: pd.Series, current: pd.Series, *, risk_on: bool, as_of: date) -> None:
     regime = "Risk-on" if risk_on else "Risk-off"
-    rows = []
+    charts = []
     for label, allocation in (("Target", target), ("Current (drifted)", current)):
         holdings = [(ticker, float(allocation[ticker])) for ticker in TICKERS]
         cash = 1 - sum(weight for _, weight in holdings)
@@ -459,22 +462,24 @@ def show_allocation_figure(target: pd.Series, current: pd.Series, *, risk_on: bo
             f'<span class="allocation-swatch" aria-hidden="true"></span>{holding} <strong>{weight:.2%}</strong></span>'
             for holding, weight in holdings
         )
-        segments = "".join(
-            f'<span class="allocation-segment {holding.lower()}" style="width: {weight:.6%}"></span>'
-            for holding, weight in holdings
-        )
-        rows.append(
-            f'<div class="allocation-row"><span class="allocation-label">{label}</span>'
-            f'<div><div class="allocation-values">{values}</div>'
-            f'<div class="allocation-track" aria-hidden="true">{segments}</div></div></div>'
+        slices = []
+        start = 0.0
+        for holding, weight in holdings:
+            end = min(start + weight, 1.0)
+            slices.append(f"var(--allocation-{holding.lower()}) {start:.6%} {end:.6%}")
+            start = end
+        gradient = ", ".join(slices)
+        charts.append(
+            f'<div class="allocation-chart"><span class="allocation-label">{label}</span>'
+            f'<div class="allocation-donut" aria-hidden="true" style="background: conic-gradient({gradient})"></div>'
+            f'<div class="allocation-values">{values}</div></div>'
         )
     st.html(
         '<figure class="allocation-figure" aria-label="Target and current strategy weights">'
         '<figcaption class="allocation-summary">'
         f'<span class="allocation-regime {regime.lower()}">{regime}</span>'
         f'<span>As of {as_of:%d %b %Y}</span></figcaption>'
-        + "".join(rows)
-        + '</figure>'
+        '<div class="allocation-charts">' + "".join(charts) + '</div></figure>'
     )
 
 
