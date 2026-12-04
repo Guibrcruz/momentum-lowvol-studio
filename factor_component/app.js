@@ -129,6 +129,7 @@
     const muted = palette.getPropertyValue("--muted").trim();
     const border = palette.getPropertyValue("--border").trim();
     const grid = palette.getPropertyValue("--grid").trim();
+    const distribution = state.view === "distribution";
     const options = {
       width: el.clientWidth,
       height: el.clientHeight,
@@ -161,11 +162,11 @@
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { axisPressedMouseMove: true, axisDoubleClickReset: false, mouseWheel: true, pinch: true },
       localization: {
-        timeFormatter: fmtDate,
+        timeFormatter: distribution ? undefined : fmtDate,
         priceFormatter: (v) => v.toFixed(2),
       },
     };
-    const chart = state.view === "distribution"
+    const chart = distribution
       ? LightweightCharts.createChartEx(el, new ReturnBinScale(), options)
       : LightweightCharts.createChart(el, options);
     state.chart = chart;

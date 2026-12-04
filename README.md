@@ -56,7 +56,7 @@ the portfolio. The factor regression uses Ken French data through 30 September
 | Tracking error vs SPY | 6.70% | 7.00% | — |
 | Maximum drawdown | **−33.77%** | −33.77% | −33.72% |
 | Worst rolling 24 months | −18.89% | −20.48% | −14.24% |
-| Final value of $100,000 | **$505,268** | $461,829 | $487,948 |
+| Final value of $100,000 | **$505,268** | $461,830 | $487,948 |
 
 The baseline has 310 trade tickets, 155 rebalance dates and about $1,014 in
 modeled trading fees. The same strategy at zero trading fees finishes about
@@ -124,7 +124,7 @@ python test_backtest_engine.py
 Open the notebook in Google Colab and select **Runtime → Run all**. It downloads
 MTUM, USMV, SPY and ^IRX from Yahoo Finance and the Ken French factors from
 Dartmouth. The notebook contains the strategy, execution and factor calculations
-inline so it can run on a fresh session. [Notebook](notebook/momentum_lowvol.ipynb)
+inline so it can run in a fresh session. [Open in Google Colab](https://colab.research.google.com/github/Guibrcruz/momentum-lowvol-studio/blob/main/notebook/momentum_lowvol.ipynb)
 
 The reproducibility record gives the run time, sample dates, and package
 versions. An exact comparison between the app and notebook uses the same
