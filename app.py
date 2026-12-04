@@ -139,6 +139,19 @@ st.html(
     :is(.st-key-overview, .st-key-performance-metrics, .st-key-trade-stats) [data-testid="stColumn"] {
         width: auto !important; min-width: 0;
     }
+    :is(.st-key-risk-drawdowns, .st-key-risk-rolling) [data-testid="stHorizontalBlock"] {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .85rem 1rem;
+    }
+    .st-key-risk-rolling [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(4, minmax(0, 1fr));}
+    @container (max-width: 37rem) {
+        .st-key-risk-rolling [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(2, minmax(0, 1fr));}
+    }
+    :is(.st-key-risk-drawdowns, .st-key-risk-rolling) [data-testid="stColumn"] {
+        width: auto !important; min-width: 0;
+    }
+    :is(.st-key-risk-drawdowns, .st-key-risk-rolling) [data-testid="stMetricValue"] {
+        font-size: clamp(1.45rem, 2.4vw, 2.05rem);
+    }
     .stTabs {container-type: inline-size;}
     .stTabs [role="tablist"] {
         flex-wrap: wrap; gap: .4rem 1.25rem;
@@ -421,7 +434,6 @@ def show_comparison_table(
     table: pd.DataFrame,
     row_label: str | None = "Measure",
     *,
-    row_width: int | None = None,
     formats: str | dict[str, str] | None = None,
     columns: dict | None = None,
     height: str = "content",
@@ -435,9 +447,7 @@ def show_comparison_table(
 
     column_config = {name: st.column_config.Column(alignment="right") for name in table.columns}
     if row_label is not None:
-        column_config["_index"] = st.column_config.Column(
-            row_label, width=row_width, alignment="left", pinned=True
-        )
+        column_config["_index"] = st.column_config.Column(row_label, alignment="left", pinned=True)
     column_config.update(columns or {})
     st.dataframe(
         styled,
@@ -1273,18 +1283,18 @@ with tab_perf:
 with tab_risk:
     if selected_curves:
         st.subheader("Drawdown comparison")
-        drawdowns = pd.DataFrame(
-            {
-                CURVE_LABELS[key]: [
-                    format_metric(measures["MaxDrawdown"], ".2%"),
-                    measures["MaxDrawdownPeak"],
-                    measures["MaxDrawdownTrough"],
-                ]
-                for key, measures in curve_metrics.items()
-            },
-            index=["Maximum drawdown", "Peak date", "Trough date"],
-        )
-        show_comparison_table(drawdowns, row_width=168)
+        with st.container(key="risk-drawdowns"):
+            for key, col in zip(selected_curves, st.columns(len(selected_curves))):
+                measures = curve_metrics[key]
+                peak = pd.Timestamp(measures["MaxDrawdownPeak"])
+                trough = pd.Timestamp(measures["MaxDrawdownTrough"])
+                with col.container(gap=None):
+                    st.metric(
+                        CURVE_LABELS[key],
+                        format_metric(measures["MaxDrawdown"], ".2%"),
+                        help="Maximum drawdown with its peak and trough dates.",
+                    )
+                    st.caption(f"{peak:%d %b %Y} → {trough:%d %b %Y}")
 
         st.subheader("Overlapping 24-month returns")
         window_count = payload["rolling"]["summary"]["windows"]
@@ -1295,17 +1305,24 @@ with tab_risk:
                 "Best": "Best window",
                 "% Positive": "Positive windows",
             }
-            risk = pd.DataFrame(
-                {
-                    CURVE_LABELS[key]: [
-                        format_metric(values[row], ".1%" if row == "% Positive" else ".2%")
-                        for row in outcome_labels
-                    ]
-                    for key, values in curve_rolling.items()
-                },
-                index=list(outcome_labels.values()),
-            )
-            show_comparison_table(risk, row_width=168)
+            primary_key = selected_curves[0]
+            peer_keys = selected_curves[1:]
+            primary_rolling = curve_rolling[primary_key]
+            spy_rolling = curve_rolling.get("spy", {}) if primary_key != "spy" else {}
+            st.caption(f"Headline values for **{CURVE_LABELS[primary_key]}**.")
+            with st.container(key="risk-rolling"):
+                for (outcome, label), col in zip(outcome_labels.items(), st.columns(len(outcome_labels))):
+                    spec = ".1%" if outcome == "% Positive" else ".2%"
+                    value = primary_rolling[outcome]
+                    with col.container(gap=None):
+                        st.metric(
+                            label,
+                            format_metric(value, spec),
+                            **spy_delta(value, spy_rolling.get(outcome), "pp"),
+                        )
+                        for key in peer_keys:
+                            peer = format_metric(curve_rolling[key][outcome], spec)
+                            st.caption(f"{CURVE_LABELS[key]} **{peer}**")
             st.caption(f"{window_count:,} overlapping windows, which share many of the same observations.")
         else:
             st.info("24-month returns need at least 505 trading closes.")
