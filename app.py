@@ -187,7 +187,9 @@ st.html(
         font-size: .9rem; font-variant-numeric: tabular-nums;
     }
     .performance-comparison :is(th, td) {padding: .5rem .85rem; border-bottom: 1px solid #e8e5db;}
-    .performance-comparison thead th {padding-block: .72rem; background: var(--dashboard-panel); font-weight: 700;}
+    .performance-comparison thead th {
+        padding-block: .72rem; background: var(--dashboard-panel); font-size: 1.125rem; font-weight: 700;
+    }
     .performance-comparison :is(thead th, td) {text-align: right; white-space: nowrap;}
     .performance-comparison :is(th[scope="row"], th:first-child) {text-align: left;}
     .performance-comparison :is(th[scope="row"], thead th:first-child) {
@@ -204,7 +206,7 @@ st.html(
     }
     .performance-comparison tbody th[scope="rowgroup"] {
         background: #f0eee5; color: var(--dashboard-muted);
-        font-size: .8rem; font-weight: 700;
+        font-size: 1rem; font-weight: 700;
     }
     .performance-comparison tbody:last-child tr:last-child > * {border-bottom: 0;}
     .performance-swatch {
